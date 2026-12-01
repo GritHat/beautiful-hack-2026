@@ -117,9 +117,14 @@ func browserTable() []Browser {
 	}
 	return []Browser{
 		{ID: "chrome", Name: "Google Chrome", Bin: firstBin("google-chrome", "google-chrome-stable"), Policy: "/etc/opt/chrome/policies/managed", Page: "chrome://extensions"},
-		{ID: "chromium", Name: "Chromium", Bin: firstBin("chromium", "chromium-browser"), Policy: "/etc/chromium/policies/managed", Page: "chrome://extensions"},
+		{ID: "chromium", Name: "Chromium", Bin: firstBin("chromium", "chromium-browser", "/snap/bin/chromium"), Policy: "/etc/chromium/policies/managed", Page: "chrome://extensions"},
+		{ID: "chromium-deb", Name: "Chromium", Bin: firstBin("chromium-browser"), Policy: "/etc/chromium-browser/policies/managed", Page: "chrome://extensions"},
 		{ID: "brave", Name: "Brave", Bin: firstBin("brave-browser", "brave"), Policy: "/etc/brave/policies/managed", Page: "brave://extensions"},
 		{ID: "edge", Name: "Microsoft Edge", Bin: firstBin("microsoft-edge", "microsoft-edge-stable"), Policy: "/etc/opt/edge/policies/managed", Page: "edge://extensions"},
+		// Derivati di Chromium che leggono i criteri di Chromium
+		{ID: "thorium", Name: "Thorium", Bin: firstBin("thorium-browser", "thorium"), Policy: "/etc/chromium/policies/managed", Page: "chrome://extensions"},
+		{ID: "vivaldi", Name: "Vivaldi", Bin: firstBin("vivaldi", "vivaldi-stable"), Policy: "/etc/opt/vivaldi/policies/managed", Page: "vivaldi://extensions"},
+		{ID: "opera", Name: "Opera", Bin: firstBin("opera"), Policy: "/etc/opt/opera/policies/managed", Page: "opera://extensions"},
 	}
 }
 
@@ -135,7 +140,7 @@ func detectBrowsers() []Browser {
 			}
 			b.Auto = false // macOS: installazione automatica solo con MDM
 		} else {
-			if b.Bin == "" {
+			if b.Bin == "" || (b.ID == "chromium-deb" && len(out) > 0 && out[len(out)-1].ID == "chromium") {
 				continue
 			}
 			b.Auto = true // Linux: criteri gestiti del browser
@@ -178,9 +183,14 @@ func installExtension(base string, ids []string) (string, string) {
 	policy := fmt.Sprintf(`{"ExtensionInstallForcelist":["%s;%s"]}`, info.ID, info.UpdateUrl)
 	var script []string
 	var names []string
+	seen := map[string]bool{}
 	for _, b := range sel {
-		script = append(script, fmt.Sprintf("mkdir -p '%s' && printf '%%s' '%s' > '%s/farmascudo.json' && chmod 644 '%s/farmascudo.json'", b.Policy, policy, b.Policy, b.Policy))
 		names = append(names, b.Name)
+		if seen[b.Policy] {
+			continue
+		}
+		seen[b.Policy] = true
+		script = append(script, fmt.Sprintf("mkdir -p '%s' && printf '%%s' '%s' > '%s/farmascudo.json' && chmod 644 '%s/farmascudo.json'", b.Policy, policy, b.Policy, b.Policy))
 	}
 	if err := privileged(strings.Join(script, " && ")); err != nil {
 		return "warn", "Permessi non concessi: estensione da caricare a mano"

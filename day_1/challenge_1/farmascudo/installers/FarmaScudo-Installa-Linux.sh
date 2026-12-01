@@ -67,7 +67,8 @@ if [ "$EXT" = 1 ]; then
   DIRS=""
   for pair in "google-chrome:/etc/opt/chrome/policies/managed" "google-chrome-stable:/etc/opt/chrome/policies/managed" "chromium:/etc/chromium/policies/managed" \
               "chromium-browser:/etc/chromium-browser/policies/managed" "brave-browser:/etc/brave/policies/managed" "brave:/etc/brave/policies/managed" \
-              "microsoft-edge:/etc/opt/edge/policies/managed" "microsoft-edge-stable:/etc/opt/edge/policies/managed"; do
+              "microsoft-edge:/etc/opt/edge/policies/managed" "microsoft-edge-stable:/etc/opt/edge/policies/managed" \
+              "thorium-browser:/etc/chromium/policies/managed" "vivaldi:/etc/opt/vivaldi/policies/managed" "opera:/etc/opt/opera/policies/managed"; do
     b="${pair%%:*}"; d="${pair#*:}"
     if command -v "$b" >/dev/null 2>&1; then case " $DIRS " in *" $d "*) ;; *) DIRS="$DIRS $d"; BROWSERS="$BROWSERS $b" ;; esac; fi
   done

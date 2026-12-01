@@ -333,6 +333,9 @@ func install(o Options) {
 	waitHTTP(base+"/api/hello", 25*time.Second)
 
 	// 4. Estensione nei browser
+	if !o.Extension && len(detectBrowsers()) == 0 {
+		job.step("ext", "Estensione nei browser", "warn", "Nessun browser compatibile trovato: FarmaScudo funziona con Chrome, Edge, Brave, Chromium, Thorium, Vivaldi e Opera. Firefox non è ancora supportato.")
+	}
 	if o.Extension {
 		job.step("ext", "Estensione nei browser", "run", "")
 		status, msg := installExtension(base, o.Browsers)
