@@ -599,7 +599,7 @@
     try {
       for (let i = 0; i < frames.length; i++) {
         ocrProgress = p => { const v = Math.round(((i + p) / frames.length) * 100); const bar = $(OUT + ' .pbar'); bar?.setAttribute('aria-valuenow', v); if (bar) bar.firstElementChild.style.width = v + '%'; };
-        (await ocr(forOcr(frames[i]))).text.split('\n').map(s => s.trim()).filter(s => s.length > 2).forEach(s => lines.add(s));
+        (await frameText(frames[i])).split('\n').map(s => s.trim()).filter(s => s.length > 2).forEach(s => lines.add(s));
       }
     } catch { fromOcr = false; }
     let text = [...lines].join('\n');
@@ -609,16 +609,35 @@
     for (let i = 1; i <= 3; i++) { await step(i); await sleep(200); }
     finishMedia(text, { label, kindHint: 'video', fromOcr, preview });
   }
-  async function videoFrames(file, n = 8) {
+  // Fotogrammi distribuiti su tutto il video (anche lungo), con tempi massimi: un video che non si apre non blocca l'app
+  const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error('timeout'); })]);
+  async function videoFrames(file, n = 12) {
     const url = URL.createObjectURL(file);
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
-    await once(v, 'loadeddata');
-    const out = [];
-    const count = Math.max(1, Math.min(n, Math.ceil(v.duration / 1.5)));
-    for (let i = 0; i < count; i++) { v.currentTime = Math.min(v.duration - 0.05, (v.duration * (i + 0.5)) / count); await once(v, 'seeked'); out.push(toCanvas(v)); }
-    URL.revokeObjectURL(url);
-    return out;
+    try {
+      await within(once(v, 'loadeddata'), 15000);
+      const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 1;
+      const count = Math.max(1, Math.min(n, Math.ceil(dur / 1.2)));
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        v.currentTime = Math.min(dur - 0.05, (dur * (i + 0.5)) / count);
+        try { await within(once(v, 'seeked'), 5000); } catch { continue; }
+        out.push(toCanvas(v));
+      }
+      if (!out.length) throw new Error('nessun fotogramma');
+      return out;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  /** Testo di un fotogramma: se si legge poco, riprova con i colori invertiti (scritte chiare su sfondo scuro o colorato). */
+  async function frameText(c) {
+    let t = (await ocr(forOcr(c))).text;
+    if ((t.match(/[a-zà-ü]/gi) || []).length < 12) {
+      const inv = document.createElement('canvas'); inv.width = c.width; inv.height = c.height;
+      const x = inv.getContext('2d'); x.filter = 'grayscale(1) invert(1) contrast(1.5)'; x.drawImage(c, 0, 0);
+      t += '\n' + (await ocr(inv)).text;
+    }
+    return t;
   }
   function manualFallback(preview, msg = '') {
     $(OUT).innerHTML = `<div class="card">${preview}<div class="notice warn" role="alert">${ic('alert')}<div><b>Non riesco a leggere il testo</b><p class="small">${msg ? esc(msg) + ' ' : ''}La lettura delle immagini non è disponibile (manca la connessione e i file locali non sono installati). Scrivi qui sotto le parole che vedi e controllo io.</p></div></div>

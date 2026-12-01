@@ -263,3 +263,19 @@ test('falsi allarmi trovati sui siti e nei messaggi reali (revisione con molti c
   assert.ok(F.analyze({ text: 'Viagra', url: 'https://www.evil-meds.top/x' }).signals.some(s => s.id === 'blocklist'));
   F.removeFromBlocklist(['https://evil-meds.top/']);
 });
+
+test('farmaco con ricetta in vendita online: sempre bollino rosso, anche con descrizione corretta e venditore registrato', () => {
+  for (const pol of ['relaxed', 'standard', 'strict']) {
+    const r = F.analyze({ text: 'Cialis 20 mg 4 compresse – tadalafil. Indicazioni: disfunzione erettile. Effetti collaterali: mal di testa. 39,90 € Aggiungi al carrello. P.IVA 08642621216', url: 'https://www.farmacia-esempio.it/cialis', kind: 'web', commerce: true }, { policy: pol });
+    assert.equal(r.level, 'danger', pol);
+    assert.equal(F.analyze({ text: 'Cialis 20 mg originale 30 euro, scrivimi', kind: 'message', partial: true }, { policy: pol }).level, 'danger', pol);
+    assert.equal(F.analyze({ text: 'Cialis 20 mg 39,90 € con ricetta inclusa: compila il questionario medico online. Aggiungi al carrello', url: 'https://pillole-esempio.shop/', kind: 'web', commerce: true }, { policy: pol }).level, 'danger', pol);
+  }
+  // legale: prenotazione con ricetta in farmacia; informazione; domanda personale
+  assert.equal(F.analyze({ text: 'Cialis 20 mg: disponibile su prenotazione con ricetta, ritiro in farmacia. P.IVA 08642621216', url: 'https://www.farmacia-esempio.it/cialis', kind: 'web', commerce: true }).level, 'safe');
+  assert.notEqual(F.analyze({ text: 'Cialis contraffatto: i NAS sequestrano 2000 confezioni vendute online', kind: 'message' }).level, 'danger');
+  assert.notEqual(F.analyze({ text: 'Il mio medico mi ha prescritto il Cialis, quanto costa in farmacia?', kind: 'message', partial: true }).level, 'danger');
+  // farmaci con ricetta citati solo nel foglietto di un farmaco da banco: non sono in vendita
+  const leaflet = 'Tachipirina 500 mg 30 compresse 4,90 € Aggiungi al carrello. Foglio illustrativo. Interazioni: informare il medico in caso di assunzione contemporanea di cloramfenicolo o di antiepilettici quali carbamazepina.';
+  assert.notEqual(F.analyze({ key: 'page', text: leaflet, url: 'https://www.farmacia-esempio.it/tachipirina', kind: 'web', commerce: true }).level, 'danger');
+});

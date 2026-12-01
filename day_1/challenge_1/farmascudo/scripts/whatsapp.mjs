@@ -33,10 +33,20 @@ async function videoText(buf) {
   const dir = await mkdtemp(join(tmpdir(), 'fs-wa-video-'));
   try {
     await writeFile(join(dir, 'v'), buf);
-    await new Promise((res, rej) => execFile('ffmpeg', ['-loglevel', 'error', '-i', join(dir, 'v'), '-vf', 'fps=1/2,scale=1280:-2', '-frames:v', '6', join(dir, 'f%02d.png')], { timeout: 90000 }, e => e ? rej(e) : res()));
+    // Fotogrammi distribuiti su tutta la durata (anche video lunghi), al massimo 12
+    const dur = await new Promise(res => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(dir, 'v')], { timeout: 20000 }, (e, out) => res(e ? 0 : parseFloat(out) || 0)));
+    const fps = dur > 0 ? Math.min(1, 12 / dur) : 0.5;
+    await new Promise((res, rej) => execFile('ffmpeg', ['-loglevel', 'error', '-i', join(dir, 'v'), '-vf', `fps=${fps.toFixed(4)},scale=1280:-2`, '-frames:v', '12', join(dir, 'f%02d.png')], { timeout: 120000 }, e => e ? rej(e) : res()));
     const lines = new Set();
+    const read = f => new Promise(res => execFile('tesseract', [f, '-', '-l', 'ita+eng'], { timeout: 60000, env: { ...process.env, OMP_THREAD_LIMIT: '1' } }, (e, out) => res(e ? '' : out)));
     for (const f of (await readdir(dir)).filter(x => x.endsWith('.png')).sort()) {
-      const t = await new Promise(res => execFile('tesseract', [join(dir, f), '-', '-l', 'ita+eng'], { timeout: 60000 }, (e, out) => res(e ? '' : out)));
+      let t = await read(join(dir, f));
+      // poche lettere: scritte chiare su sfondo scuro o colorato → riprova con i colori invertiti
+      if ((t.match(/[a-zà-ü]/gi) || []).length < 12) {
+        const inv = join(dir, 'inv-' + f);
+        await new Promise(res => execFile('ffmpeg', ['-loglevel', 'error', '-i', join(dir, f), '-vf', 'format=gray,negate', inv], { timeout: 20000 }, () => res()));
+        t += '\n' + await read(inv);
+      }
       t.split('\n').map(x => x.trim()).filter(x => x.length > 2).forEach(x => lines.add(x));
     }
     return [...lines].join('\n');

@@ -94,7 +94,9 @@
 
   // Tipo di contenuto: messaggi, video, inserzioni sponsorizzate, post, annunci, siti, email.
   const DRUG_HOST = /(kamagra|viagra|cialis|levitra|sildenafil|tadalafil|modafinil|armodafinil|tramadol|xanax|alprazolam|ozempic|semaglutide|mounjaro|cenforce|vidalista|fildena|clomid|accutane|isotretinoin)/i;
-  const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+(elettronica|dematerializzata)|\bNRE\b|ritir[aio]\w*\s+(il\s+farmaco\s+|la\s+ricetta\s+)?in\s+farmacia|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia/i;
+  const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+(elettronica|dematerializzata)|\bNRE\b|ritir[aio]\w*\s+(il\s+farmaco\s+|la\s+ricetta\s+)?in\s+farmacia|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia|(su|con)\s+prenotazione|prenotazione\s+con\s+ricetta|soggett[oa]\s+a\s+prescrizione|richiede\s+(la\s+)?(ricetta|prescrizione)|non\s+(acquistabile|vendibile|disponibile)\s+online/i;
+  // Trucchi dei siti illegali: la "ricetta" la fanno loro (consulto online, ricetta inclusa)
+  const RX_FAKE = /ricetta\s+(inclusa|compresa|online|in\s+omaggio|gratuita)|prescrizione\s+(inclusa|online|gratuita)|consult[oa]\s+(medic[oa]\s+)?online|medico\s+online\s+(ti\s+)?(prescrive|approva)|questionario\s+medico/i;
   // Avviso di ritiro della farmacia ("ricordi di portare la ricetta"): vale solo senza spedizione, pagamento, chat o vendita
   const PICKUP_NOTICE = /\b(port\w*|ricord\w*|present\w*|munir\w*)\s+([^\s.,]+\s+){0,2}(la\s+|sua\s+)?ricetta\b/i;
   const REMOTE_SALE = /spedi|consegn|corrier|domicili|t\.me|wa\.me|whats|telegram|scrivi|contatt|paypal|bonifico|ricarica|postepay|crypto|bitcoin|€|\beur|\bvend|\bcedo|\bonline|in\s+chat|\bdm\b|direct|privato/i;
@@ -318,7 +320,7 @@
       drugs = drugs.filter(d => !(d.rx && onlyLeaflet(d)));
     }
     // Prodotti con ricetta per il dosaggio (es. ibuprofene 600 mg): contano come farmaci con ricetta
-    if (inspection) for (const p of inspection.products) if (p.kind === 'drug' && p.type === 'rx') {
+    if (inspection) for (const p of inspection.products) if (p.kind === 'drug' && p.type === 'rx' && p.dose != null) {
       const k = String(p.active || '').toLowerCase().split(/\s/)[0];
       const pn = String(p.name).toLowerCase().split(' ')[0];
       // Solo lo stesso nome: un altro marchio con lo stesso principio attivo può avere una dose da banco
@@ -394,10 +396,12 @@
       'In Italia è vietato fare pubblicità al pubblico di medicinali che richiedono la prescrizione medica.', 'dlgs219');
     // Una farmacia autorizzata può elencare farmaci con ricetta (prenotazione, ritiro in farmacia): non è vendita illegale.
     // "Solo con ricetta", "prenota e ritira in farmacia": il sito rispetta la legge, non vende il farmaco online
-    const rxHandledLegally = (RX_OK.test(text) || (PICKUP_NOTICE.test(text) && /\bfarmaci[ae]\b/i.test(text) && !REMOTE_SALE.test(text))) && !signals.some(s => s.id === 'no_prescription');
+    const rxHandledLegally = !RX_FAKE.test(text) && (RX_OK.test(text) || (PICKUP_NOTICE.test(text) && /\bfarmaci[ae]\b/i.test(text) && !REMOTE_SALE.test(text))) && !signals.some(s => s.id === 'no_prescription');
     // Un farmaco con ricetta con il pulsante del carrello è vendita illegale, chiunque sia il venditore
     const cartCue = /add\s+to\s+cart|aggiungi\s+al\s+carrello|\bcheckout\b|\bcarrello\b|acquista\s+ora|buy\s+now/i.test(text);
-    if (saleIntent && rxDrugs.length && !verifiedSeller && !rxHandledLegally) add('rx_online', registeredSeller ? 10 : cartCue ? 60 : 30, 'Farmaco con obbligo di ricetta venduto online',
+    // Un farmaco con obbligo di ricetta offerto in vendita online è SEMPRE vietato (D.Lgs. 17/2014), chiunque sia il venditore
+    // e anche se descrizione ed effetti sono corretti. Unica eccezione: "solo con ricetta, prenota e ritira in farmacia".
+    if (saleIntent && rxDrugs.length && !rxHandledLegally) add('rx_online', 60, 'Farmaco con obbligo di ricetta venduto online',
       `${rxDrugs.map(d => cap(d.name)).join(', ')}: in Italia online si possono vendere solo farmaci senza prescrizione (SOP/OTC).`, 'dlgs');
     if (saleIntent && unauthorized.length) add('unauthorized', 30, 'Farmaco non autorizzato in Italia',
       `${unauthorized.map(d => cap(d.name)).join(', ')} non compare nella banca dati AIFA dei medicinali autorizzati.`, 'aifa');
@@ -477,7 +481,9 @@
     if (misleading && r.sale && !r.registered && opts.blockMisleading !== false) r.level = 'danger';
     // Farmacia o parafarmacia reale (P.IVA negli open data del Ministero): al massimo un avviso,
     // salvo lista nera o offerta esplicita "senza ricetta".
-    if (r.registered && r.level === 'danger' && !r.signals.some(s => ['blocklist', 'no_prescription', 'piva_invalid'].includes(s.id))) r.level = 'warning';
+    if (r.registered && r.level === 'danger' && !r.signals.some(s => ['blocklist', 'no_prescription', 'piva_invalid', 'rx_online'].includes(s.id))) r.level = 'warning';
+    // Farmaco con ricetta in vendita: bollino rosso a prescindere da soglie e livello di protezione
+    if (r.signals.some(s => s.id === 'rx_online' || s.id === 'unauthorized') && !r.info) r.level = 'danger';
     // Pagine informative (notizie, siti istituzionali): al massimo un avviso, salvo siti già in lista nera.
     if (r.info && r.level === 'danger' && !r.signals.some(s => s.id === 'blocklist')) r.level = 'warning';
     // Motori di ricerca, social, marketplace: il sito non si blocca mai per intero (al massimo un avviso);
