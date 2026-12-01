@@ -1,27 +1,40 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><title>FarmaScudo</title>
 <style>
-  body { margin: 0; width: 340px; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #15292a; background: #f5f3ee; }
-  .hero { padding: 18px; color: #fff; background: radial-gradient(120% 140% at 100% 0%, #2bb39a, transparent 55%), linear-gradient(140deg, #0e5d57, #0a3f3b); display: flex; gap: 14px; align-items: center; }
-  .hero img { width: 48px; height: 48px; border-radius: 14px; }
-  .hero b { font-size: 18px; display: block; }
-  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px; }
-  .stat { background: #fff; border: 1px solid #e3ded3; border-radius: 12px; padding: 10px; text-align: center; }
-  .stat b { display: block; font-size: 22px; }
+  body { margin: 0; width: 350px; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #15292a; background: #f5f3ee; }
+  .hero { padding: 16px; color: #fff; background: radial-gradient(120% 140% at 100% 0%, #2bb39a, transparent 55%), linear-gradient(140deg, #0e5d57, #0a3f3b); display: flex; gap: 12px; align-items: center; }
+  .hero img { width: 44px; height: 44px; border-radius: 12px; }
+  .hero b { font-size: 17px; display: block; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+  .stat { background: #fff; border: 1px solid #e3ded3; border-radius: 12px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
   .stat span { font-size: 11px; color: #4b5f60; }
-  h3 { margin: 4px 14px 8px; font-size: 13px; color: #4b5f60; text-transform: uppercase; letter-spacing: .05em; }
-  .item { margin: 0 12px 8px; padding: 10px 12px; background: #fff; border-radius: 10px; border-left: 4px solid #cf3b3b; }
-  .item.warning { border-left-color: #e8a33d; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 0 12px 10px; padding: 10px 12px; background: #fff; border: 1px solid #e3ded3; border-radius: 12px; }
+  .row span { flex: 1; }
+  .row small { display: block; color: #586868; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: #0e5d57; }
+  h3 { margin: 4px 14px 8px; font-size: 12px; color: #4b5f60; text-transform: uppercase; letter-spacing: .05em; }
+  .item { margin: 0 12px 8px; padding: 8px 12px; background: #fff; border-radius: 10px; border-left: 4px solid #b42727; }
+  .item.warning { border-left-color: #8f5300; }
   .item small { color: #586868; display: block; }
   .empty { margin: 0 12px 12px; color: #586868; }
-  a.btn { display: block; margin: 12px; padding: 12px; text-align: center; background: #0e5d57; color: #fff; border-radius: 99px; font-weight: 700; text-decoration: none; }
+  a.btn { display: block; margin: 12px; padding: 11px; text-align: center; background: #0e5d57; color: #fff; border-radius: 99px; font-weight: 700; text-decoration: none; }
+  :focus-visible { outline: 3px solid #1c5fd1; outline-offset: 2px; }
 </style></head>
 <body>
-  <div class="hero"><img src="icons/icon-192.png" alt=""><div><b>Sei protetto</b>Messaggi, video, inserzioni e annunci</div></div>
-  <div class="stats"><div class="stat"><b id="s1">0</b><span>controllati</span></div><div class="stat"><b id="s2">0</b><span>bloccati</span></div><div class="stat"><b id="s3">0</b><span>sospetti</span></div><div class="stat"><b id="s4">0</b><span>prodotti ingannevoli</span></div></div>
-  <p id="agent" class="empty" style="margin:0 12px 10px"></p>
-  <h3>Ultimi avvisi</h3>
+  <div class="hero"><img src="icons/icon-192.png" alt=""><div><b>Sei protetto</b>Siti, inserzioni, messaggi e video</div></div>
+  <div class="stats">
+    <div class="stat"><b id="s-scanned">0</b><span>controllati</span></div>
+    <div class="stat"><b id="s-blocked">0</b><span>bloccati</span></div>
+    <div class="stat"><b id="s-misleading">0</b><span>prodotti non conformi</span></div>
+    <div class="stat"><b id="s-warned">0</b><span>sospetti</span></div>
+    <div class="stat"><b id="s-popups">0</b><span>popup bloccati</span></div>
+    <div class="stat"><b id="s-ads">0</b><span>pubblicità nascoste</span></div>
+  </div>
+  <label class="row"><span><b>Blocca pubblicità e popup</b><small>Reti pubblicitarie, finestre non richieste, spazi pubblicitari</small></span><input type="checkbox" id="adblock"></label>
+  <p class="row" id="agent" role="status"></p>
+  <h3>Ultimi blocchi</h3>
   <div id="list"></div>
-  <a class="btn" href="http://localhost:8080/app/" target="_blank">Apri FarmaScudo</a>
+  <a class="btn" id="open" href="http://localhost:8080/app/" target="_blank">Apri FarmaScudo</a>
   <script src="popup.js"></script>
 </body></html>

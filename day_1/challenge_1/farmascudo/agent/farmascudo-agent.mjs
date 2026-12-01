@@ -2,19 +2,19 @@
 /*
  * FarmaScudo – servizio di sistema (demone) per Windows, macOS e Linux.
  *
- * Gira sempre in background (systemd / launchd / Utilità di pianificazione) e:
- *  - espone un'API locale su 127.0.0.1 usata dall'estensione del browser e dalle altre app
- *    per analizzare messaggi, video, inserzioni, annunci, prodotti;
- *  - controlla in automatico screenshot e testi salvati in una cartella (es. Screenshot):
- *    lettura del testo con Tesseract se installato, analisi del rischio e verifica del prodotto;
- *  - mostra notifiche di sistema con la spiegazione dei rischi;
- *  - modalità AUTONOMA (nessun account) oppure GESTITA: si collega al centro di controllo
- *    della famiglia o dell'organizzazione, riceve le regole e invia gli esiti.
+ * Sempre attivo in background (systemd / launchd / Utilità di pianificazione):
+ *  - API locale su 127.0.0.1 per l'estensione del browser e l'app: analisi, segnalazioni, regole;
+ *  - blocco di sistema dei siti in lista nera tramite il file hosts (opzione --hosts, richiede privilegi):
+ *    funziona con qualsiasi browser e app, non solo con l'estensione;
+ *  - controllo automatico della cartella degli screenshot (OCR con "tesseract" se installato) e dei testi;
+ *  - notifiche di sistema con la spiegazione dei rischi;
+ *  - modalità AUTONOMA (nessun account) oppure GESTITA: collegato al centro di controllo con un codice,
+ *    riceve regole e lista nera condivisa e invia gli esiti (solo l'esito, salvo consenso della persona).
  *
  * Uso:
- *   node agent/farmascudo-agent.mjs                              # autonomo
- *   node agent/farmascudo-agent.mjs --hub http://hub:8080 --code 123456 --name "PC di Anna"
- *   opzioni: --watch <cartella> --port 7878 --demo --once "<testo>" --no-notify
+ *   node agent/farmascudo-agent.mjs                                   # autonomo
+ *   node agent/farmascudo-agent.mjs --hub http://192.168.1.10:8080 --code 123456 --name "PC di Anna"
+ *   opzioni: --watch <cartella> --port 7878 --hosts --no-notify --once "<testo>" --unpair
  */
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
@@ -27,9 +27,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
-for (const f of ['data/data.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/samples.js']) require(join(ROOT, f));
-const F = globalThis.FarmaScudo, EDU = globalThis.FarmaScudoEdu, PRICES = globalThis.FarmaScudoPrices;
-const VERSION = '1.0.0';
+for (const f of ['data/data.js', 'data/blocklist.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/report.js']) require(join(ROOT, f));
+const F = globalThis.FarmaScudo, REPORT = globalThis.FarmaScudoReport;
+const VERSION = '1.1.0';
 
 /* ------------------------------------------------------------------ opzioni */
 const argv = process.argv.slice(2);
@@ -39,31 +39,23 @@ const CONF_DIR = process.env.FARMASCUDO_HOME || (OS === 'windows' ? join(process
 const CONF_FILE = join(CONF_DIR, 'agent.json');
 const PORT = +opt('port', 7878);
 const NOTIFY = !argv.includes('--no-notify');
-const defaultWatch = [join(homedir(), 'Pictures', 'Screenshots'), join(homedir(), 'Immagini', 'Schermate'), join(homedir(), 'Desktop')].find(existsSync);
+const HOSTS_FILE = OS === 'windows' ? 'C:\\Windows\\System32\\drivers\\etc\\hosts' : '/etc/hosts';
+const defaultWatch = [join(homedir(), 'Pictures', 'Screenshots'), join(homedir(), 'Immagini', 'Schermate'), join(homedir(), 'Immagini', 'Screenshot')].find(existsSync);
 
-let conf = { hub: '', id: '', token: '', name: '', policy: { policy: 'standard' }, stats: { scanned: 0, blocked: 0, warned: 0, misleading: 0 } };
+let conf = { hub: '', id: '', token: '', name: '', policy: { policy: 'standard', unlock: 'self' }, blocklist: [], stats: { scanned: 0, blocked: 0, warned: 0, misleading: 0 } };
 try { conf = { ...conf, ...JSON.parse(await readFile(CONF_FILE, 'utf8')) }; } catch { /* primo avvio */ }
+if (argv.includes('--unpair')) Object.assign(conf, { hub: '', id: '', token: '', policy: { policy: 'standard', unlock: 'self' } });
 if (opt('hub')) conf.hub = String(opt('hub')).replace(/\/$/, '');
-if (opt('name')) conf.name = String(opt('name'));
+if (opt('name')) conf.name = String(opt('name')).replace(/_/g, ' ');
 conf.name ||= hostname();
+conf.blocklist = conf.blocklist.filter(h => F.learnable(h));
+F.addToBlocklist(conf.blocklist);
 const saveConf = async () => { await mkdir(CONF_DIR, { recursive: true }); await writeFile(CONF_FILE, JSON.stringify(conf, null, 2), { mode: 0o600 }); };
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('it-IT'), ...a);
 
 /* ---------------------------------------------------------------- analisi */
-function analyze(ad) {
-  const r = F.analyze(ad, { policy: conf.policy.policy });
-  const ins = r.inspection && r.inspection.products.length ? r.inspection : null;
-  return {
-    level: r.level, action: r.action, score: r.score, verdict: r.verdict, kind: r.kind, kindLabel: r.kindLabel, pharma: r.pharma,
-    reasons: r.signals.slice(0, 5).map(s => s.label),
-    product: ins && { declared: ins.declaredLabel, actual: ins.actualLabel, consistent: ins.consistent, summary: ins.summary,
-      issues: ins.issues.map(i => ({ label: i.label, detail: i.detail })),
-      items: ins.products.map(p => ({ name: p.name, type: p.typeLabel, approvedFor: p.approvedFor, proven: p.proven, notProven: p.notProven, side: p.side, warn: p.warn })) },
-    education: r.level === 'danger' ? EDU.educate(r, { simple: conf.policy.simple, audience: conf.policy.age }) : null,
-    prices: PRICES.compare(ad, r),
-  };
-}
+const analyze = ad => REPORT.build(ad, { policy: conf.policy.policy, simple: conf.policy.simple, audience: conf.policy.age });
 
 async function handle(ad, origin) {
   const res = analyze(ad);
@@ -71,22 +63,28 @@ async function handle(ad, origin) {
   if (res.level === 'danger') conf.stats.blocked++;
   if (res.level === 'warning') conf.stats.warned++;
   if (res.product && !res.product.consistent) conf.stats.misleading++;
-  const tag = res.level === 'danger' ? 'BLOCCATO' : res.level === 'warning' ? 'SOSPETTO' : 'ok';
-  if (res.pharma) log(`[${origin}] ${tag} ${res.score}/100 · ${res.kindLabel || ad.channel || ''} · ${(ad.title || ad.text || '').slice(0, 60).replace(/\s+/g, ' ')}${res.product ? ` · prodotto: ${res.product.actual}${res.product.consistent ? '' : ' (descrizione ingannevole)'}` : ''}`);
-  if (res.level === 'danger') notify('FarmaScudo ha bloccato un\'offerta pericolosa', `${res.reasons[0] || ''}. ${res.education?.risks[0] || ''}`);
-  else if (res.product && !res.product.consistent) notify('FarmaScudo: prodotto descritto in modo ingannevole', `${res.product.issues[0].label}: ${res.product.issues[0].detail}`);
-  else if (res.level === 'warning') notify('FarmaScudo: attenzione', `${res.reasons.slice(0, 2).join('. ')}. Chiedi al farmacista prima di comprare.`);
-  if (conf.hub && conf.id && res.pharma && (res.level !== 'safe' || res.product)) {
-    hub('/api/events', { deviceId: conf.id, ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: ad.kind, source: ad.source || origin },
-      result: { level: res.level, score: res.score, kind: res.kind, verdict: res.verdict, reasons: res.reasons, product: res.product?.summary } }).catch(() => {});
+  if (res.pharma) log(`[${origin}] ${res.level === 'danger' ? 'BLOCCATO' : res.level === 'warning' ? 'SOSPETTO' : 'ok'} ${res.score}/100 · ${res.kindLabel || ''} · ${(ad.url || ad.title || ad.text || '').slice(0, 70).replace(/\s+/g, ' ')}${res.product ? ` · prodotto: ${res.product.actual}${res.product.consistent ? '' : ' (non conforme)'}` : ''}`);
+  if (!ad.notified) {
+    if (res.level === 'danger') notify('FarmaScudo ha bloccato un\'offerta pericolosa', `${res.reasons[0] || ''}. ${res.education?.risks[0] || ''}`);
+    else if (res.product && !res.product.consistent) notify('FarmaScudo: prodotto non conforme', res.product.issues[0]);
+    else if (res.level === 'warning') notify('FarmaScudo: attenzione', `${res.reasons.slice(0, 2).join('. ')}. Chiedi al farmacista prima di comprare.`);
+  }
+  // Un negozio online bloccato per contenuto entra subito nella lista nera di questo dispositivo
+  const host = F.hostOf(ad.url || '');
+  if (res.level === 'danger' && ad.kind === 'web' && F.learnable(host) && host !== hubHost() && !conf.blocklist.includes(host)) { conf.blocklist.push(host); F.addToBlocklist([host]); syncHosts(); }
+  if (conf.hub && conf.token && res.pharma && (res.level !== 'safe' || (res.product && !res.product.consistent))) {
+    hub('/api/events', { ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: ad.kind, source: ad.source || origin },
+      result: { level: res.level, score: res.score, kind: res.kind, verdict: res.verdict, reasons: res.reasons, product: res.product ? `${res.product.actual}${res.product.consistent ? '' : ': ' + res.product.issues[0]}` : '' } }).catch(() => {});
   }
   return res;
 }
 
+const hubHost = () => { try { return new URL(conf.hub).hostname; } catch { return ''; } };
+
 /* ------------------------------------------------- notifiche di sistema */
 function notify(title, body) {
   if (!NOTIFY) return;
-  const b = body.slice(0, 220);
+  const b = String(body).slice(0, 220);
   const cb = () => {};
   if (OS === 'linux') execFile('notify-send', ['-a', 'FarmaScudo', '-u', 'critical', title, b], cb);
   else if (OS === 'mac') execFile('osascript', ['-e', `display notification ${JSON.stringify(b)} with title ${JSON.stringify(title)}`], cb);
@@ -99,102 +97,125 @@ $x = $t.GetElementsByTagName('text'); $x.Item(0).AppendChild($t.CreateTextNode($
   }
 }
 
+/* --------------------------------------- blocco di sistema tramite file hosts */
+const MARK_A = '# >>> FarmaScudo (non modificare: gestito automaticamente)', MARK_B = '# <<< FarmaScudo';
+let hostsOk = null;
+async function syncHosts() {
+  if (!argv.includes('--hosts')) return;
+  try {
+    const cur = await readFile(HOSTS_FILE, 'utf8');
+    const clean = cur.replace(new RegExp(`\\n?${MARK_A}[\\s\\S]*?${MARK_B}\\n?`), '\n').replace(/\n+$/, '\n');
+    const lines = [...new Set(F.blocklist)].flatMap(d => [`0.0.0.0 ${d}`, `0.0.0.0 www.${d}`]);
+    const next = `${clean}${MARK_A}\n${lines.join('\n')}\n${MARK_B}\n`;
+    if (next !== cur) await writeFile(HOSTS_FILE, next);
+    if (hostsOk !== true) log(`Blocco di sistema attivo: ${F.blocklist.length} siti bloccati per tutti i browser e le app (${HOSTS_FILE})`);
+    hostsOk = true;
+  } catch (e) {
+    if (hostsOk !== false) log(`Blocco di sistema non attivo: servono i privilegi di amministratore per modificare ${HOSTS_FILE} (installa con --system).`);
+    hostsOk = false;
+  }
+}
+
 /* ------------------------------------------------------- centro di controllo */
-async function hub(path, data) {
-  const r = await fetch(conf.hub + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(conf.token ? { Authorization: 'Bearer ' + conf.token } : {}) }, body: JSON.stringify(data), signal: AbortSignal.timeout(5000) });
-  if (!r.ok) throw new Error(`${r.status} ${(await r.json().catch(() => ({}))).error || ''}`);
-  return r.json();
+async function hub(path, data, method = 'POST') {
+  const r = await fetch(conf.hub + path, { method, headers: { 'Content-Type': 'application/json', ...(conf.token ? { Authorization: 'Bearer ' + conf.token } : {}) },
+    body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(6000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status });
+  return j;
 }
 async function register() {
-  if (!conf.hub) return log('Modalità autonoma: protezione attiva su questo dispositivo, nessun centro di controllo.');
-  if (conf.id && !opt('code')) return log(`Collegato al centro di controllo ${conf.hub} come "${conf.name}"`);
+  if (!conf.hub) return log('Modalità autonoma: protezione attiva su questo dispositivo, senza centro di controllo.');
+  if (conf.token && !opt('code')) return log(`Collegato al centro di controllo ${conf.hub} come "${conf.name}"`);
+  if (!opt('code')) return log(`Per collegarti a ${conf.hub} serve un codice: genera un codice nell'app (Persone e dispositivi → Collega un dispositivo) e avvia con --code 123456`);
   try {
-    const r = await hub('/api/devices/register', { code: opt('code') ? String(opt('code')).replace(/\D/g, '') : undefined, name: conf.name, os: OS, version: VERSION });
-    Object.assign(conf, { id: r.id, token: r.token, policy: r.policy });
+    const r = await hub('/api/devices/register', { code: String(opt('code')), name: conf.name, os: OS, type: 'agent', version: VERSION });
+    Object.assign(conf, { id: r.device.id, token: r.device.token, policy: r.policy });
+    conf.blocklist = [...new Set([...conf.blocklist, ...r.blocklist])];
     F.addToBlocklist(r.blocklist);
     await saveConf();
-    log(`Collegato al centro di controllo ${conf.hub} · regole: protezione ${F.POLICIES[conf.policy.policy]?.label.toLowerCase() || 'standard'}${conf.policy.name ? ' per ' + conf.policy.name : ''}`);
-  } catch (e) { log('Centro di controllo non raggiungibile, continuo in modalità autonoma:', e.message); }
+    log(`Collegato al centro di controllo ${conf.hub}${r.policy.name ? ' · protegge ' + r.policy.name : ''} · protezione ${F.POLICIES[r.policy.policy]?.label.toLowerCase() || 'standard'}`);
+  } catch (e) { log('Collegamento non riuscito:', e.message); }
 }
 async function heartbeat() {
-  if (!conf.hub || !conf.id) return;
+  if (!conf.hub || !conf.token) return;
   try {
-    const r = await hub(`/api/devices/${conf.id}/heartbeat`, { stats: conf.stats });
+    const r = await hub('/api/heartbeat', { stats: conf.stats });
     if (JSON.stringify(r.policy) !== JSON.stringify(conf.policy)) { conf.policy = r.policy; log('Regole aggiornate dal centro di controllo:', F.POLICIES[r.policy.policy]?.label || r.policy.policy); }
-    F.addToBlocklist(r.blocklist);
+    const add = r.blocklist.filter(d => F.learnable(d) && !conf.blocklist.includes(d));
+    if (add.length) { conf.blocklist.push(...add); F.addToBlocklist(add); log(`Lista nera condivisa: +${add.length} siti`); syncHosts(); }
     await saveConf();
-  } catch { /* offline: la protezione continua in locale */ }
+  } catch (e) {
+    if (e.status === 401) { log('Questo dispositivo è stato scollegato dal centro di controllo: torno in modalità autonoma.'); Object.assign(conf, { token: '', id: '' }); await saveConf(); }
+  }
 }
 
 /* ------------------------------------------- cartella screenshot e testi */
 const ocrAvailable = await new Promise(res => execFile('tesseract', ['--version'], e => res(!e)));
-function ocr(file) {
-  return new Promise((res, rej) => execFile('tesseract', [file, '-', '-l', 'ita+eng'], { timeout: 60000 }, (e, out) => e ? rej(e) : res(out)));
-}
+const ocr = file => new Promise((res, rej) => execFile('tesseract', [file, '-', '-l', 'ita+eng'], { timeout: 60000 }, (e, out) => e ? rej(e) : res(out)));
 async function inspectFile(file) {
   const ext = extname(file).toLowerCase();
   let text = '';
   if (['.txt', '.eml', '.md'].includes(ext)) text = (await readFile(file, 'utf8')).slice(0, 20000);
-  else if (['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext)) {
-    if (!ocrAvailable) return;
-    try { text = await ocr(file); } catch { return; }
-  } else return;
+  else if (['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext)) { if (!ocrAvailable) return; try { text = await ocr(file); } catch { return; } }
+  else return;
   if (!text.trim()) return;
   const ctx = F.inferContext(text);
-  await handle({ text, title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || basename(file), url: ctx.url, channel: ctx.channel, kind: ctx.kind, source: 'Screenshot ' + basename(file) }, 'cartella');
+  await handle({ text, title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || basename(file), url: ctx.url, channel: ctx.channel, kind: ctx.kind || 'message', source: 'Screenshot ' + basename(file) }, 'screenshot');
 }
 function watchDir(dir) {
-  if (!dir || !existsSync(dir)) return;
+  if (!dir || !existsSync(dir)) return log('Cartella degli screenshot non trovata: usa --watch <cartella> per controllarli in automatico.');
   const seen = new Map();
   watch(dir, async (ev, name) => {
     if (!name) return;
     const f = join(dir, name);
     try { const s = await stat(f); if (!s.isFile() || seen.get(f) === s.mtimeMs) return; seen.set(f, s.mtimeMs); } catch { return; }
-    setTimeout(() => inspectFile(f).catch(() => {}), 600); // attende la fine della scrittura
+    setTimeout(() => inspectFile(f).catch(() => {}), 700);
   });
-  log(`Controllo automatico della cartella ${dir}${ocrAvailable ? ' (screenshot e testi)' : ' (solo testi: installa "tesseract" per leggere gli screenshot)'}`);
+  log(`Controllo automatico di ${dir}${ocrAvailable ? ' (screenshot e testi)' : ' (solo testi: installa "tesseract" per leggere gli screenshot)'}`);
 }
 
 /* --------------------------------------------------------------- API locale */
+// Accetta richieste solo dall'estensione FarmaScudo e dall'app (stesso computer o centro di controllo):
+// un sito qualsiasi non può inviare segnalazioni false né leggere lo stato.
+function originAllowed(o) {
+  if (!o) return true; // processi locali (curl, app desktop)
+  if (/^(chrome|moz)-extension:\/\//.test(o)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)) return true;
+  try { return !!conf.hub && new URL(conf.hub).origin === o; } catch { return false; }
+}
 function api() {
-  const json = (res, code, d) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' }); res.end(JSON.stringify(d)); };
   createServer(async (req, res) => {
-    if (req.method === 'OPTIONS') return json(res, 204, {});
+    const origin = req.headers.origin;
+    // Access-Control-Allow-Private-Network: permette all'app aperta dall'indirizzo di rete locale di raggiungere il servizio.
+    const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', ...(origin && originAllowed(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) };
+    const json = (code, d) => { res.writeHead(code, head); res.end(JSON.stringify(d)); };
+    if (!originAllowed(origin)) return json(403, { error: 'origine non autorizzata' });
+    if (req.method === 'OPTIONS') return json(204, {});
     const u = new URL(req.url, 'http://x');
-    if (u.pathname === '/status') return json(res, 200, { app: 'farmascudo-agent', version: VERSION, os: OS, name: conf.name, mode: conf.hub ? 'gestita' : 'autonoma', hub: conf.hub || null, policy: conf.policy, stats: conf.stats, ocr: ocrAvailable });
+    if (u.pathname === '/status') return json(200, { app: 'farmascudo-agent', version: VERSION, os: OS, name: conf.name, mode: conf.token ? 'gestita' : 'autonoma', hub: conf.token ? conf.hub : null,
+      policy: conf.policy, stats: conf.stats, ocr: ocrAvailable, systemBlock: hostsOk === true, blocklist: F.blocklist });
     if ((u.pathname === '/analyze' || u.pathname === '/report') && req.method === 'POST') {
+      if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });
       let b = '';
-      for await (const c of req) { b += c; if (b.length > 2e5) return json(res, 413, {}); }
-      try {
-        const ad = JSON.parse(b);
-        return json(res, 200, u.pathname === '/report' ? await handle(ad, ad.source || 'browser') : analyze(ad));
-      } catch { return json(res, 400, { error: 'richiesta non valida' }); }
+      for await (const c of req) { b += c; if (b.length > 2e5) return json(413, {}); }
+      try { const ad = JSON.parse(b); return json(200, u.pathname === '/report' ? await handle(ad, ad.source || 'browser') : analyze(ad)); }
+      catch { return json(400, { error: 'richiesta non valida' }); }
     }
-    json(res, 404, {});
+    json(404, {});
   }).listen(PORT, '127.0.0.1', () => log(`API locale su http://127.0.0.1:${PORT} (estensione del browser e app)`))
-    .on('error', e => log('API locale non avviata:', e.code === 'EADDRINUSE' ? `porta ${PORT} già in uso` : e.message));
+    .on('error', e => log('API locale non avviata:', e.code === 'EADDRINUSE' ? `porta ${PORT} già in uso (è già attivo un altro FarmaScudo?)` : e.message));
 }
 
 /* --------------------------------------------------------------------- avvio */
-if (opt('once')) {
-  // Analisi singola da riga di comando (utile per script e test)
-  console.log(JSON.stringify(analyze({ text: String(opt('once')) }), null, 2));
-  process.exit(0);
-}
+if (opt('once')) { console.log(JSON.stringify(analyze({ text: String(opt('once')) }), null, 2)); process.exit(0); }
 log(`FarmaScudo ${VERSION} · servizio di sistema su ${OS} · "${conf.name}"`);
 await register();
+await saveConf();
 api();
-watchDir(opt('watch') === true ? defaultWatch : opt('watch') || defaultWatch);
+watchDir(opt('watch') && opt('watch') !== true ? opt('watch') : defaultWatch);
+syncHosts();
 setInterval(heartbeat, 30000); heartbeat();
 setInterval(saveConf, 60000);
-
-// Modalità dimostrativa: simula i contenuti intercettati da notifiche di chat, SMS, social e video.
-if (argv.includes('--demo')) {
-  const pool = FS_SAMPLES.filter(s => s.kind !== 'web');
-  let i = 0;
-  const next = () => { const s = pool[i++ % pool.length]; handle({ ...s }, s.source); };
-  setTimeout(next, 2000); setInterval(next, +opt('every', 12) * 1000);
-  log('Modalità dimostrativa: un contenuto simulato ogni ' + opt('every', 12) + ' secondi');
-}
-process.on('SIGINT', async () => { await saveConf(); process.exit(0); });
-process.on('SIGTERM', async () => { await saveConf(); process.exit(0); });
+const stop = async () => { await saveConf(); process.exit(0); };
+process.on('SIGINT', stop); process.on('SIGTERM', stop);

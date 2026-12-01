@@ -55,3 +55,11 @@
 .fs-card.fs-danger { min-height: 230px; }
 .fs-veil { overflow: auto; align-items: start; }
 .fs-veil-box { margin-top: 64px; }
+.fs-toast { position: fixed; top: 16px; right: 16px; z-index: 2147483647; background: #15292a; color: #fff; padding: 10px 16px; border-radius: 12px; font: 600 14px/1.3 system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.fs-frame-veil { display: grid; place-items: center; text-align: center; height: 100vh; margin: 0; background: #fbe5e3; color: #7c1d1d; font: 700 14px/1.3 system-ui, sans-serif; padding: 8px; box-sizing: border-box; }
+.fs-frame-veil small { font-weight: 500; }
+.fs-confirm { display: flex; gap: 8px; align-items: flex-start; font: 500 15px/1.4 system-ui, sans-serif; text-align: left; margin-bottom: 8px; }
+.fs-confirm input { width: 20px; height: 20px; flex: none; }
+.fs-box .fs-btn:not(.fs-primary) { background: #fff; color: #3a1515; border: 2px solid #b42727; }
+.fs-prices p { margin: 6px 0; }
+.fs-prices a { color: #0e5d57; font-weight: 700; }

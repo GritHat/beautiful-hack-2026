@@ -40,3 +40,6 @@ data/raw/
 
 # FarmaScudo: stato locale del centro di controllo
 hub-data/
+
+# FarmaScudo: file generati da Chrome caricando l'estensione
+**/extension/_metadata/

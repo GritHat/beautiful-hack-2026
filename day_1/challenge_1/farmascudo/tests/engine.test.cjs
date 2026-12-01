@@ -21,6 +21,7 @@ test('vendita tra privati -> bloccato', () => {
 });
 
 test('dominio in lista nera -> bloccato', () => {
+  F.addToBlocklist(['pillole-express24.top']);
   const r = F.analyze({ url: 'https://pillole-express24.top/x', text: 'Offerte farmaci' });
   assert.ok(r.signals.some(s => s.id === 'blocklist'));
 });
@@ -32,7 +33,7 @@ test('farmacia autorizzata con logo e P.IVA registrata -> sicuro', () => {
 });
 
 test('P.IVA valida ma non negli elenchi ministeriali -> sospetto', () => {
-  const r = F.analyze({ url: 'https://www.parafarmacia-x.it/', text: 'Voltaren emulgel. P.IVA 01234567897' });
+  const r = F.analyze({ url: 'https://www.parafarmacia-x.it/', text: 'Voltaren emulgel. P.IVA 01234567897', commerce: true });
   assert.ok(r.signals.some(s => s.id === 'piva_unregistered'));
   assert.equal(r.level, 'warning');
 });

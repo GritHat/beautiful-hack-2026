@@ -149,6 +149,18 @@
   const DRUG_COMPARE = /(ozempic|viagra|cialis|xanax|mounjaro)\s+naturale|come\s+(l'|il\s+|lo\s+)?(ozempic|viagra|cialis|xanax|mounjaro)|alternativa\s+naturale\s+(a|al|all'|ai)\s*(ozempic|viagra|cialis|farmac)|sostituisce\s+(i\s+)?farmac|meglio\s+(di|del)\s+(un\s+)?farmac/i;
 
   const norm = s => String(s || '').toLowerCase();
+  // Vicinanza nel testo: su un catalogo con centinaia di prodotti le incoerenze contano solo se riferite allo stesso prodotto.
+  function near(low, word, re, dist) {
+    const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    let i = low.indexOf(word);
+    while (i >= 0) {
+      const win = low.slice(Math.max(0, i - dist), i + word.length + dist);
+      g.lastIndex = 0;
+      if (g.test(win)) return true;
+      i = low.indexOf(word, i + word.length);
+    }
+    return false;
+  }
 
   function mgNear(low, name) {
     const i = low.indexOf(name);
@@ -209,10 +221,10 @@
         c.doseIssue = dose;
         issue('dose_mismatch', 20, 'Dosaggio che non esiste', `${c.name} ${String(dose).replace('.', ',')} mg non corrisponde a nessuna confezione autorizzata (dosaggi esistenti: ${b.mg.map(x => String(x).replace('.', ',')).join(', ')} mg).`, 'aifa');
       }
-      if (b.forms === 'inj' && /compress|pillol|capsul|gocce|bustin|caramell/i.test(low)) issue('form_mismatch', 20, 'Forma farmaceutica falsa', `${c.name} esiste solo come penna per iniezione: compresse, gocce o capsule con questo nome sono false.`, 'aifa');
-      if (/oral\s*jelly|gel\s+orale|gomm(os|in)|caramell|chewing/i.test(low) && ['sildenafil', 'tadalafil'].includes(b.active)) issue('form_mismatch', 20, 'Forma farmaceutica non autorizzata', `In Italia non esistono ${b.active === 'sildenafil' ? 'sildenafil' : 'tadalafil'} in gel orale, gomme o caramelle.`, 'aifa');
-      for (const [re, msg] of b.offLabel || []) if (re.test(low)) issue('off_label', 20, 'Uso non approvato', msg, 'aifa');
-      if (c.type === 'rx' && DECL_OTC.test(text)) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
+      if (b.forms === 'inj' && near(low, brand, /compress|pillol|capsul|gocce|bustin|caramell/, 40)) issue('form_mismatch', 20, 'Forma farmaceutica falsa', `${c.name} esiste solo come penna per iniezione: compresse, gocce o capsule con questo nome sono false.`, 'aifa');
+      if (near(low, brand, /oral\s*jelly|gel\s+orale|gomm(os|in)|caramell|chewing/, 60) && ['sildenafil', 'tadalafil'].includes(b.active)) issue('form_mismatch', 20, 'Forma farmaceutica non autorizzata', `In Italia non esistono ${b.active === 'sildenafil' ? 'sildenafil' : 'tadalafil'} in gel orale, gomme o caramelle.`, 'aifa');
+      for (const [re, msg] of b.offLabel || []) if (near(low, brand, re, 150)) issue('off_label', 20, 'Uso non approvato', msg, 'aifa');
+      if (c.type === 'rx' && near(low, brand, DECL_OTC, 120)) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
       products.push(c);
     }
     // Altri farmaci riconosciuti dal motore tramite la banca dati AIFA
@@ -247,11 +259,13 @@
     const declared = declaredSupp ? 'supplement' : DECL_OTC.test(text) ? 'otc' : /farmaco|medicinale|foglio\s+illustrativo|\baic\b/i.test(text) ? 'drug' : DECL_NATURAL.test(text) ? 'natural' : '';
 
     // Integratore che contiene un farmaco: prodotto adulterato / medicinale non autorizzato
-    if (declaredSupp && hasDrug) {
-      const d = products.find(p => p.kind === 'drug');
+    const suppDrug = products.find(p => p.kind === 'drug' && (near(low, p.active, DECL_SUPP, 200) || near(low, norm(p.name), DECL_SUPP, 200)));
+    const naturalDrug = products.find(p => p.kind === 'drug' && p.type !== 'otc' && (near(low, p.active, DECL_NATURAL, 150) || near(low, norm(p.name), DECL_NATURAL, 150)));
+    if (declaredSupp && suppDrug) {
+      const d = suppDrug;
       issue('supplement_with_drug', 35, 'Integratore che contiene un farmaco', `È presentato come integratore ma contiene ${d.active}: per legge è un medicinale. I prodotti così sono spesso adulterati e pericolosi.`, 'dlgs169');
-    } else if (declared === 'natural' && hasDrug && products.some(p => p.kind === 'drug' && p.type !== 'otc')) {
-      const d = products.find(p => p.kind === 'drug');
+    } else if (naturalDrug && !(declaredSupp && suppDrug)) {
+      const d = naturalDrug;
       issue('natural_drug', 15, 'Presentato come "naturale" ma è un farmaco', `${d.name} contiene ${d.active}, un principio attivo di sintesi con effetti collaterali.`, 'aifa');
     }
     // Promesse terapeutiche: vietate per integratori e alimenti

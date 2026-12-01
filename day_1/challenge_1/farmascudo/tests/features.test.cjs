@@ -36,6 +36,7 @@ test('un messaggio che nomina un farmaco senza venderlo non è un allarme', () =
 });
 
 test('inserzione di una farmacia autorizzata sui social: sicura', () => {
+  F.addAuthorized(['farmaciaonline-roma-demo.it']);
   const r = F.analyze(FS_SAMPLE('ad-farmacia'));
   assert.equal(r.level, 'safe');
   assert.ok(r.positives.some(p => p.id === 'authorized_site'));
@@ -97,16 +98,43 @@ test('sensibilizzazione: contenuti specifici per categoria', () => {
   assert.ok(e.quiz.o.length >= 2);
 });
 
-test('confronto prezzi tra farmacie autorizzate', () => {
+test('alternative lecite: equivalenti AIFA e comparatori (nessun prezzo inventato)', () => {
   const ad = FS_SAMPLE('web-tachipirina');
   const c = PR.compare(ad, F.analyze(ad));
-  assert.ok(c.offers.length >= 3 && c.offers.every(o => o.verified));
-  assert.ok(c.saving > 0);
-  assert.ok(c.offers.every((o, i, a) => !i || a[i - 1].total <= o.total), 'ordinate per costo totale');
-  assert.ok(c.bestGeneric, 'equivalente generico');
-  // Nessun confronto per farmaci con ricetta
+  assert.equal(c.product.active, 'paracetamolo');
+  assert.ok(c.equivalents.length > 0 && !c.equivalents.some(e => /^Tachipirina/i.test(e.name)), 'equivalenti con lo stesso principio attivo');
+  assert.ok(c.search.every(s => s.url.startsWith('https://')));
+  assert.ok(c.sellerVerified, 'P.IVA della farmacia negli elenchi');
+  // Nessuna alternativa per farmaci con ricetta
   const rx = FS_SAMPLE('ad-ozempic');
   assert.equal(PR.compare(rx, F.analyze(rx)), null);
+});
+
+test('pagine informative (notizie) non vengono bloccate', () => {
+  const news = { url: 'https://www.ilpost.it/2026/01/ozempic', kind: 'web', commerce: false,
+    text: 'Ozempic senza ricetta: i NAS hanno sequestrato penne vendute online con pagamento in bitcoin. Il farmaco richiede prescrizione.' };
+  assert.notEqual(F.analyze(news).level, 'danger');
+  const blog = { url: 'https://blog-salute-esempio.it/semaglutide', kind: 'web', commerce: false, text: 'Cos\'è il semaglutide (Ozempic) e come agisce. Quali sono gli effetti collaterali.' };
+  assert.equal(F.analyze(blog).level, 'safe');
+});
+
+test('negozio online che vende farmaci con ricetta: bloccato', () => {
+  const shop = { url: 'https://farmacia-esempio-shop.com/viagra', kind: 'web', commerce: true, text: 'Viagra 100 mg 20 compresse. Aggiungi al carrello. Spedizione in 24 ore.' };
+  const r = F.analyze(shop);
+  assert.equal(r.level, 'danger');
+  assert.ok(r.signals.some(s => s.id === 'rx_online') && r.signals.some(s => s.id === 'no_logo'));
+});
+
+test('prodotto non conforme in vendita: bloccato (integratore spacciato per farmaco)', () => {
+  const shop = { url: 'https://negozio-integratori-esempio.it/', kind: 'web', commerce: true, text: 'GlicoBalance integratore alimentare di berberina: l\'Ozempic naturale, abbassa la glicemia e cura il diabete. Aggiungi al carrello' };
+  const r = F.analyze(shop);
+  assert.equal(r.level, 'danger');
+  assert.ok(r.inspection.issues.length);
+});
+
+test('lista nera condivisa: un dominio aggiunto viene bloccato', () => {
+  F.addToBlocklist(['nuovo-sito-illegale-esempio.shop']);
+  assert.ok(F.analyze({ url: 'https://www.nuovo-sito-illegale-esempio.shop/x', text: 'farmaci' }).signals.some(s => s.id === 'blocklist'));
 });
 
 test('politiche per età: la protezione rigorosa blocca prima', () => {
@@ -124,7 +152,22 @@ test('riconoscimento del contesto da testo OCR', () => {
 });
 
 test('esito compatto per estensione e servizio di sistema', () => {
-  const r = REPORT.build(FS_SAMPLE('web-voltaren'));
+  const r = REPORT.build(FS_SAMPLE('web-tachipirina'));
   assert.equal(r.level, 'safe');
-  assert.ok(r.product && r.prices && r.prices.offers.length);
+  assert.ok(r.product && r.prices && r.prices.equivalents.length && r.prices.search.length);
+});
+
+test('catalogo di una farmacia verificata (logo UE + P.IVA negli open data): mai bloccato', () => {
+  const filler = 'Crema viso idratante 50 ml 12,90 €. Shampoo delicato 7,50 €. '.repeat(80);
+  const page = { url: 'https://www.farmacia-verificata-esempio.it/', kind: 'web', commerce: true,
+    html: 'https://www.salute.gov.it/portale/temi/soggettoAutorizzatoVenditaOnlineFarmaciMDS.jsp?VOLID=C000001',
+    text: `Integratore alimentare magnesio. Xanax: disponibile su prenotazione con ricetta. ${filler} Aggiungi al carrello. Farmacia Esempio S.r.l. P.IVA 09384220019` };
+  const r = F.analyze(page);
+  assert.equal(r.level, 'safe');
+  assert.ok(r.positives.some(p => p.id === 'authorized_site'));
+});
+
+test('dominio con il nome di un farmaco: è un negozio anche senza carrello visibile', () => {
+  const r = F.analyze({ url: 'https://www.kamagra-esempio-shop.com/', kind: 'web', commerce: false, text: 'Kamagra oral jelly 100 mg, spedizione discreta' });
+  assert.equal(r.level, 'danger');
 });

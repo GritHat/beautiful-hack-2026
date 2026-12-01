@@ -10,6 +10,7 @@
     const ins = r.inspection && r.inspection.products.length ? r.inspection : null;
     const p0 = ins && ins.products[0];
     const cmp = PR ? PR.compare(ad, r) : null;
+    const host = r.host;
     return {
       key: ad.key, title: ad.title, score: r.score, level: r.level, action: r.action, pharma: r.pharma, verdict: r.verdict, kind: r.kind, kindLabel: r.kindLabel,
       reasons: r.signals.slice(0, 4).map(s => s.label), positives: r.positives.map(p => p.label),
@@ -21,11 +22,7 @@
         side: p0.side.slice(0, 3), warn: p0.warn.slice(0, 2),
       },
       education: r.level === 'danger' && EDU ? EDU.educate(r, { simple: opts.simple, audience: opts.audience }) : null,
-      prices: cmp && cmp.best ? {
-        product: cmp.product.name, saving: cmp.saving, savingGeneric: cmp.savingGeneric, genericName: cmp.genericName,
-        offers: [...cmp.offers.map(o => ({ ...o, generic: false })), ...cmp.generics.map(o => ({ ...o, generic: true }))].sort((a, b) => a.total - b.total).slice(0, 5)
-          .map(o => ({ seller: o.seller, domain: o.domain, total: o.total, price: o.price, ship: o.ship, generic: o.generic, current: !!o.current })),
-      } : null,
+      prices: cmp ? { product: cmp.product.name, active: cmp.product.active, equivalents: cmp.equivalents.slice(0, 5).map(e => e.name), search: cmp.search, sellerVerified: cmp.sellerVerified } : null,
     };
   }
   const api = { build };

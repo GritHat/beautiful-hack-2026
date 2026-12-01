@@ -1,0 +1,102 @@
+[
+ {
+  "id": 1,
+  "priority": 1,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "requestDomains": [
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google.com",
+    "adnxs.com",
+    "taboola.com",
+    "outbrain.com",
+    "criteo.com",
+    "criteo.net",
+    "pubmatic.com",
+    "rubiconproject.com",
+    "openx.net",
+    "casalemedia.com",
+    "amazon-adsystem.com",
+    "adsrvr.org",
+    "moatads.com",
+    "adform.net",
+    "smartadserver.com",
+    "teads.tv",
+    "33across.com",
+    "sharethrough.com",
+    "revcontent.com",
+    "mgid.com",
+    "zedo.com",
+    "yieldmo.com",
+    "media.net",
+    "adroll.com",
+    "quantserve.com",
+    "scorecardresearch.com",
+    "bidswitch.net",
+    "contextweb.com",
+    "lijit.com",
+    "sovrn.com",
+    "indexww.com",
+    "adsafeprotected.com",
+    "doubleverify.com",
+    "serving-sys.com",
+    "advertising.com",
+    "yahoo-ads.com",
+    "ads.yahoo.com"
+   ],
+   "resourceTypes": [
+    "script",
+    "sub_frame",
+    "image",
+    "xmlhttprequest",
+    "media",
+    "ping",
+    "other"
+   ]
+  }
+ },
+ {
+  "id": 2,
+  "priority": 1,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "requestDomains": [
+    "popads.net",
+    "popcash.net",
+    "propellerads.com",
+    "adsterra.com",
+    "exoclick.com",
+    "juicyads.com",
+    "hilltopads.net",
+    "onclickads.net",
+    "onclkds.com",
+    "popmyads.com",
+    "clickadu.com",
+    "a-ads.com",
+    "trafficjunky.net",
+    "adcash.com",
+    "richpush.co",
+    "pushground.com",
+    "galaksion.com",
+    "admaven.com",
+    "popunder.net",
+    "clickaine.com"
+   ],
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "script",
+    "image",
+    "xmlhttprequest",
+    "ping",
+    "other"
+   ]
+  }
+ }
+]

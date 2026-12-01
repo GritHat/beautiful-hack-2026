@@ -5,7 +5,7 @@ setTimeout(async () => {
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = '../extension/content.css';
   document.head.appendChild(css);
-  for (const src of ['../app/lib/data.js', '../app/lib/products.js', '../app/lib/engine.js', '../app/lib/education.js', '../app/lib/offers.js', '../app/lib/report.js', '../extension/content.js']) {
+  for (const src of ['../app/lib/data.js', '../app/lib/blocklist.js', '../app/lib/products.js', '../app/lib/engine.js', '../app/lib/education.js', '../app/lib/offers.js', '../app/lib/report.js', '../extension/content.js']) {
     await new Promise(r => { const s = document.createElement('script'); s.src = src; s.onload = r; document.body.appendChild(s); });
   }
   const b = document.createElement('div');

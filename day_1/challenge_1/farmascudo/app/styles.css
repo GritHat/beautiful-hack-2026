@@ -572,3 +572,25 @@ fieldset.quiz { display: block; }
 fieldset.quiz legend { float: left; width: 100%; padding: 0; margin-bottom: 10px; }
 fieldset.quiz .qopt { display: block; width: 100%; clear: both; margin-top: 8px; }
 fieldset.quiz .qres { clear: both; margin-top: 10px; }
+
+/* =================== FarmaScudo 1.1: funzionamento reale =================== */
+.hero.todo { background: radial-gradient(120% 140% at 100% 0%, #e0a040 0%, transparent 55%), linear-gradient(140deg, #6b4a0e, #3d2a08); }
+.layer-card { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: start; }
+.layer-card .lc-ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); grid-row: span 2; }
+.layer-card.todo .lc-ic { background: var(--warn-soft); color: var(--warn); }
+.layer-card.na .lc-ic { background: var(--bg-2); color: var(--ink-2); }
+.layer-card .badge { justify-self: start; }
+.layer-card .btn { grid-column: 2; justify-self: start; }
+.install-steps { padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.install-steps .btn { margin-left: 6px; vertical-align: middle; }
+.pair-form { display: flex; flex-direction: column; gap: 10px; width: min(360px, 100%); }
+.pair-form #pair-code { font: 600 2rem/1 "Lexend", sans-serif; text-align: center; letter-spacing: .2em; padding: 14px; border-radius: 16px; border: 0; }
+.pair-form #pair-name { text-align: center; border: 0; }
+.onb .li.todo { opacity: 1; background: rgba(224, 160, 64, .22); border-color: rgba(224, 160, 64, .5); }
+.onb .li.todo .st { border-color: #f0ad4e; background: #f0ad4e; color: #3d2a08; }
+.onb .li.todo .st svg { width: 14px; height: 14px; stroke-width: 3; }
+.onb .notice { color: var(--ink); }
+details.examples { border-top: 1px dashed var(--line); padding-top: 10px; }
+details.examples > summary { color: var(--ink-2); font-weight: 600; }
+details.examples[open] > summary { margin-bottom: 10px; }
+.qr { width: 220px; height: 220px; padding: 0; border-radius: 12px; }

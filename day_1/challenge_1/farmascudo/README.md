@@ -1,197 +1,113 @@
-# FarmaScudo 1.0 – demo
+# FarmaScudo 1.1
 
-FarmaScudo protegge **persone di tutte le età** dalla vendita online di **farmaci contraffatti o illegali**.
+FarmaScudo blocca davvero i siti, le inserzioni, i messaggi e i video che vendono **farmaci in modo illegale** o **prodotti non conformi**: farmaci con ricetta venduti senza, farmacie non regolari, integratori spacciati per farmaci, usi, dosi o forme che non corrispondono a quelli approvati. Avvisa la persona, spiega i rischi e propone alternative lecite. Funziona per tutte le età, da solo su ogni dispositivo oppure con un centro di controllo per famiglie e organizzazioni.
 
-- **Cosa controlla:** messaggi (WhatsApp, Telegram, Messenger, SMS), **video** (TikTok, Reels, Shorts), **inserzioni sponsorizzate**, post, annunci, siti ed email.
-- **Screenshot e video:** si possono controllare anche screenshot, foto e video, leggendo il testo al loro interno (OCR) direttamente sul dispositivo.
-- **Verifica del prodotto:** dice se un prodotto è davvero un farmaco o un integratore e se l'annuncio lo descrive correttamente. Spiega per cosa è approvato, cosa è dimostrato e quali effetti collaterali ha.
-- **Quando blocca un contenuto:** spiega i rischi dei farmaci falsi.
-- **Quando il prodotto è lecito:** propone le alternative più economiche presso farmacie autorizzate.
-- **Installazione:** si attiva con **un clic**.
-- **Due modi di funzionare:**
-  - come **servizio di sistema autonomo** su ogni dispositivo;
-  - con un **centro di controllo** per famiglie e organizzazioni, gestito da un amministratore.
+Questo è il branch **funzionamento reale**:
+- nessun contenuto simulato;
+- configurazione, dispositivi, eventi e notifiche sono veri;
+- i siti vengono bloccati davvero.
 
-> Questa è una **demo**. Le parti reali e quelle simulate sono indicate nella tabella qui sotto.
+Per la demo dal vivo vedi [PITCH.md](PITCH.md).
 
-## Avvio rapido
+## Installazione
+
+| Dove | Comando | Cosa installa |
+|---|---|---|
+| Computer principale (Linux, macOS) | `sh install.sh` | centro di controllo + servizio di sistema, con avvio automatico; poi apre l'app |
+| Computer principale (Windows) | `powershell -ExecutionPolicy Bypass -File install.ps1` | come sopra |
+| Altro computer | `sh install.sh --hub http://IP:8080 --code 123456` | servizio di sistema collegato al gruppo (il comando con il codice si copia dall'app) |
+| Blocco per tutte le app | aggiungi `--system` (`-System` su Windows) | blocco dei siti in lista nera nel file `hosts`, valido per ogni browser e app; chiede la password di amministratore |
+| Telefono o tablet | inquadra il QR nell'app (Persone → Collega) | app collegata al gruppo: controllo di screenshot, foto e video con «Condividi → FarmaScudo» |
+| Disinstallazione | `sh install.sh --uninstall` | rimuove servizi e voci nel file `hosts` |
+
+**Estensione del browser** (Chrome, Edge, Brave, Opera): `chrome://extensions` → «Modalità sviluppatore» → «Carica estensione non pacchettizzata» → cartella `extension/`. L'app rileva se l'estensione è attiva e ti guida.
+
+Poi apri l'app e premi **«Proteggi questo dispositivo»**. La configurazione mostra lo stato reale di ogni componente: centro di controllo, dati ufficiali, estensione, servizio di sistema, notifiche. Per ciò che manca, dà le istruzioni.
+
+Per sviluppo: `npm start` (solo questo computer), `npm run start:lan` (rete locale), `npm test`.
+
+### Funzionamento senza internet (facoltativo)
+
+QR e lettura delle immagini usano due librerie. Se non le trovi in `app/vendor/`, l'app le carica da jsDelivr. Per l'uso offline scaricale una volta:
 
 ```bash
-npm start                 # build + app + centro di controllo su http://localhost:8080
-npm run agent:demo        # (altro terminale) servizio di sistema collegato al centro, con contenuti simulati
-npm test                  # 25 test del motore
+cd app && mkdir -p vendor/tesseract/core vendor/tesseract/lang
+curl -fL -o vendor/qrcode.js https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js
+curl -fL -o vendor/tesseract/tesseract.min.js https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js
+curl -fL -o vendor/tesseract/worker.min.js https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js
+for f in tesseract-core-simd-lstm.wasm.js tesseract-core-lstm.wasm.js tesseract-core-relaxedsimd-lstm.wasm.js; do curl -fL -o vendor/tesseract/core/$f https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/$f; done
+curl -fL -o vendor/tesseract/lang/ita.traineddata.gz https://cdn.jsdelivr.net/npm/@tesseract.js-data/ita/4.0.0_best_int/ita.traineddata.gz
+curl -fL -o vendor/tesseract/lang/eng.traineddata.gz https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz
 ```
 
-- **App**: http://localhost:8080/app/. Si installa come app su Windows, macOS, Linux, Android e iOS.
-- **Pagine di prova**: http://localhost:8080/demo/
-  - feed social con messaggi, video e inserzioni;
-  - negozio di integratori;
-  - mercatino di annunci;
-  - sito illegale;
-  - farmacia autorizzata.
-- **Estensione browser**: Chrome/Edge → `chrome://extensions` → «Modalità sviluppatore» → «Carica estensione non pacchettizzata» → cartella `extension/`.
-- **Servizio di sistema** (avvio automatico):
-  - Linux/macOS: `sh agent/install/install.sh [--hub URL --code 123456 --name "PC di Anna"]`
-  - Windows: `agent\install\install-windows.ps1 [-Hub URL -Code 123456 -Name "PC di Anna"]`
-- **Dispositivi della rete di casa o dell'ufficio**: `npm run start:lan` espone il centro di controllo sulla rete locale.
+## Cosa blocca e come
 
-Parametri utili per la presentazione:
-
-| Parametro | Effetto |
-|---|---|
-| `?nointro` | salta la configurazione |
-| `?mode=personal\|family\|org` | sceglie lo scenario |
-| `?nosim` | ferma i contenuti simulati |
-| `?open=web-tachipirina` | apre il dettaglio di un esempio (con confronto prezzi) |
-| `?block=1` | mostra la schermata di blocco |
-| `?scan=shot-ig` | controlla subito uno screenshot di esempio |
-| `?scan=vid-tiktok` | controlla subito un video di esempio |
-
-## Cosa mostra la demo
-
-| Funzione | Dove | Stato |
+| Livello | Come funziona | Dove |
 |---|---|---|
-| Configurazione in un clic («Proteggi questo dispositivo»), con percorsi per famiglia, organizzazione e configurazione personalizzata | prima apertura dell'app | **reale** (installazione dei componenti di sistema simulata) |
-| Scansione centrale per tipo di contenuto: messaggi, video, inserzioni, annunci, post, siti, email | «Scudo», «Attività» | motore **reale**, flusso di contenuti simulato |
-| Controllo di **screenshot e foto** (OCR sul dispositivo con Tesseract.js, italiano e inglese) | «Controlla», incolla/trascina, «Condividi → FarmaScudo» su Android | **reale** (la prima volta scarica il modello di lettura) |
-| Controllo di **video**: fino a 8 fotogrammi letti con OCR, più la didascalia | «Controlla» → Video | **reale** |
-| Riconoscimento di piattaforma e tipo di contenuto dal testo letto (Sponsorizzato, TikTok, WhatsApp…) | motore | **reale** |
-| Nomi dei farmaci camuffati (`0zempic`, `V1agra`, `O Z E M P I C`, `X@nax`) | motore | **reale** |
-| **Verifica del prodotto**: farmaco con ricetta, farmaco da banco o integratore; incoerenze tra annuncio e realtà | scheda «Prodotto» (foto, screenshot, nome), dettaglio di ogni annuncio, estensione, servizio di sistema | **reale** |
-| Scheda prodotto: approvato per, effetti dimostrati (indicazioni UE), come agisce, effetti collaterali, avvertenze | come sopra | **reale** (schede curate per i prodotti più a rischio + banca dati AIFA per tutti gli altri) |
-| Sensibilizzazione al blocco: rischi specifici per categoria, dato chiave, come comprare in sicurezza, domanda di verifica | schermata di blocco, dettaglio, estensione, notifiche | **reale** |
-| Sezione «Impara»: dati, campanelli d'allarme, quiz, rischi per farmaco | «Impara» | **reale** |
-| **Confronto prezzi** fra farmacie autorizzate, con equivalente generico e ritiro in farmacia | dettaglio di un annuncio lecito, scheda «Prodotto», estensione | logica **reale**, farmacie e prezzi dimostrativi |
-| Confronto con la banca dati AIFA (10.535 medicinali) e con gli elenchi del Ministero (20.679 farmacie e 7.105 parafarmacie) | ovunque | **reale** |
-| Regole per età (bambini, ragazzi, adulti, over 65), protezione standard/rigorosa/solo avvisi, chi può sbloccare | «Famiglia/Persone» → Regole | **reale** |
-| Centro di controllo: gruppo, collegamento con codice, dispositivi, eventi in tempo reale | `scripts/serve.mjs` + app | **reale** |
-| Servizio di sistema (demone): API locale, cartella Screenshot, notifiche di sistema, regole dal centro | `agent/` | **reale**; la lettura delle notifiche di chat su Android/iOS è simulata con `--demo` |
-| Estensione: oscura messaggi, video e inserzioni; banner con prodotto e prezzi; menu «Controlla con FarmaScudo» | `extension/` | **reale** |
-| Notifiche push e SMS ai familiari, filtro DNS, filtro SMS di iOS | «Famiglia», «Dispositivi» | simulati |
-| Accessibilità: testo fino a 150%, contrasto elevato, tema scuro, animazioni ridotte, linguaggio semplice, lettura ad alta voce | «Impostazioni» e prima schermata | **reale** |
-| Configurazione avanzata: soglie, siti consentiti/bloccati, canali, centro di controllo, esportazione e importazione | «Impostazioni» | **reale** |
+| **Pagine di vendita** | Se un negozio vende farmaci con ricetta, farmaci non autorizzati o prodotti non conformi, la pagina viene coperta da una schermata di blocco. La schermata spiega i rischi; lo sblocco è possibile solo se le regole della persona lo consentono | estensione |
+| **Blocco di rete** | I siti in lista nera non vengono nemmeno caricati. La lista cresce da sola con i negozi bloccati per contenuto e viene condivisa dal centro di controllo con tutti i dispositivi | estensione (declarativeNetRequest) + servizio di sistema (file `hosts`, con `--system`) |
+| **Contenuti nella pagina** | Inserzioni sponsorizzate, post, video (TikTok, Reels, Shorts), messaggi (WhatsApp Web, Telegram Web, Messenger) e pubblicità negli iframe vengono oscurati uno per uno | estensione |
+| **Pubblicità e popup** | Blocco di 60 reti pubblicitarie e di popup, finestre aperte senza un clic, spazi pubblicitari. Si attiva o disattiva dal pannello dell'estensione | estensione |
+| **Screenshot, foto e video** | Lettura del testo sul dispositivo (Tesseract) e analisi | app (anche sul telefono, con «Condividi») + servizio di sistema (cartella degli screenshot) |
+| **Avvisi** | Notifica di sistema alla persona; notifica nel browser e registro in tempo reale per chi amministra (solo l'esito, salvo consenso) | estensione, servizio di sistema, app |
+
+### Evitare i falsi positivi (verificato su siti reali)
+
+- **Pagine di vendita e pagine informative:** il motore distingue i negozi (carrello, «acquista», prezzi, dati strutturati di prodotto) dalle pagine che parlano di farmaci, come notizie, enciclopedie e siti istituzionali. Le pagine informative non vengono mai bloccate.
+- **Venditori verificati:** una farmacia con il logo comune UE collegato al Ministero e la P.IVA negli open data di farmacie e parafarmacie è un venditore verificato. Una farmacia o parafarmacia con P.IVA registrata riceve al massimo un avviso, mai un blocco.
+- **Coerenza del prodotto:** viene controllata sul singolo prodotto, cioè su parole vicine tra loro, e non sull'intero catalogo.
+- **Nomi comuni:** le parole comuni con cui iniziano alcuni nomi della banca dati AIFA (es. «soluzione») non vengono scambiate per farmaci.
+- **Lista nera:** non entrano mai indirizzi IP, `localhost`, nomi della rete locale o siti istituzionali.
+
+Risultato sulle pagine reali verificate per il pitch:
+- 7 farmacie illegali su 7 bloccate;
+- 8 farmacie e parafarmacie autorizzate o registrate su 8 senza blocco.
+
+Le pagine e gli esiti sono descritti in `PITCH.md`.
 
 ## Architettura
 
 ```
-                  ┌───────────────────────────── core/ (stesso codice ovunque) ─────────────────────────────┐
-                  │ engine.js  products.js  education.js  offers.js  report.js  + data/ (AIFA, Ministero)   │
-                  └──────────────┬──────────────────────┬──────────────────────┬────────────────────────────┘
-                                 │                      │                      │
-     app/ (PWA, OCR, console)    │   extension/ (browser)  │   agent/ (servizio di sistema)
-            ▲   ▲                │        │ /report       │        │ API locale 127.0.0.1:7878
-            │   └── SSE eventi ──┴────────┼───────────────┴────────┤ cartella Screenshot, notifiche
-            │                             ▼                        │
-            └──── scripts/serve.mjs: centro di controllo (/api: gruppo, regole, codici, dispositivi, eventi)
+ core/ (stesso codice ovunque): engine · products (verifica prodotto) · education · offers · report + data/ (AIFA, Ministero, lista nera)
+   │
+   ├── extension/  blocco pagine e contenuti, blocco di rete, pubblicità e popup ──┐ /report
+   ├── agent/      servizio di sistema: API locale, file hosts, screenshot, notifiche ┤──► scripts/serve.mjs (centro di controllo)
+   └── app/        configurazione, controlli manuali, prodotto, famiglia, impara ─────┘    gruppo, regole, codici, eventi SSE, lista nera
 ```
 
-- **Modalità autonoma** (`Solo per me`): ogni dispositivo decide da solo. Non servono account, nulla lascia il dispositivo.
-- **Modalità gestita** (`Famiglia`, `Organizzazione`):
-  - il dispositivo si collega con un codice di 6 cifre (QR) e riceve le regole della persona a cui è associato;
-  - invia al centro di controllo **solo l'esito**: il testo viene inviato solo se la persona lo condivide, o se è un minore;
-  - per le organizzazioni la distribuzione di massa avviene con gli stessi script, tramite MDM o criteri di gruppo.
+- **Modalità autonoma** («Solo per me»): ogni dispositivo decide da solo.
+- **Modalità gestita** («Famiglia», «Organizzazione»):
+  - chi amministra crea le persone con le regole adatte all'età (bambini, ragazzi, adulti, over 65) e collega i loro dispositivi con il QR o con un codice di 6 cifre (valido 15 minuti, monouso);
+  - ogni dispositivo ha un proprio token;
+  - chi non amministra vede solo sé stesso.
+- **Telefoni:** il QR contiene l'indirizzo di rete locale del centro di controllo (`npm run start:lan` o `install.sh`). Per installare l'app sul telefono e ricevere contenuti da «Condividi» serve HTTPS: avvia il centro con `--cert` e `--key` oppure pubblicalo dietro un proxy HTTPS.
+- **Sicurezza del servizio di sistema:** l'API locale accetta richieste solo dall'estensione e dall'app (controllo dell'origine e JSON obbligatorio), così un sito qualsiasi non può inviare segnalazioni false.
 
-## Come funziona il motore
+## Limiti onesti
 
-1. **Lettura**: testo; testo dentro immagini e video (OCR); nomi camuffati.
-2. **Contesto**: tipo di contenuto (messaggio, video, inserzione…), piattaforma, link del venditore, intenzione di vendita. Un messaggio che nomina solo un farmaco non è un annuncio.
-3. **Confronto ufficiale**:
-   - il farmaco è autorizzato (AIFA)?
-   - richiede ricetta?
-   - la P.IVA appartiene a una farmacia o parafarmacia attiva?
-   - il sito è nell'elenco dei venditori autorizzati?
-4. **Verifica del prodotto** (`core/products.js`):
-   - classificazione dichiarata e classificazione reale;
-   - integratore che contiene un farmaco;
-   - dose oltre i limiti degli integratori (melatonina > 1 mg, monacoline ≥ 3 mg);
-   - promesse di cura vietate agli integratori;
-   - paragoni con farmaci («l'Ozempic naturale»);
-   - dosaggi e forme che non esistono (Ozempic in compresse, sildenafil 200 mg);
-   - usi non approvati (Ozempic per dimagrire, ivermectina contro COVID-19);
-   - farmaci con ricetta presentati come «da banco».
-5. **Regole tratte dalle fonti**:
-   - D.Lgs. 17/2014;
-   - D.Lgs. 219/2006 (divieto di pubblicità dei farmaci con ricetta);
-   - Ministero della Salute;
-   - AIFA e progetto CAPSULE;
-   - Reg. UE 1169/2011, 1924/2006, 432/2012 e 2022/860;
-   - D.Lgs. 169/2004.
-6. **Decisione** secondo la politica della persona:
-   - standard: blocco da 60, avviso da 25;
-   - rigorosa: blocco da 45, avviso da 15;
-   - solo avvisi: avvisa ma non blocca.
-
-   Un prodotto descritto in modo ingannevole riceve sempre almeno un avviso.
-
-## Accessibilità (WCAG 2.2 AA)
-
-- **Contrasto:** tutti i colori del testo superano 4,5:1, nel tema chiaro e in quello scuro (verificato).
-- **Riflusso:** nessuno scorrimento orizzontale a 320 px.
-- **Testo:** ingrandibile fino al 150%.
-- **Navigazione:** «Vai al contenuto», punti di riferimento (landmark), titoli in ordine, focus visibile.
-- **Finestre di dialogo:** focus intrappolato e poi ripristinato, chiusura con Esc.
-- **Controlli ARIA:** schede con frecce, interruttori `role="switch"`, regioni live per gli esiti e i blocchi.
-- **Aggiornamenti in tempo reale:** non spostano il focus. La simulazione si può mettere in pausa (2.2.2) e gli avvisi a comparsa si fermano al passaggio del mouse.
-- **Indicazioni non affidate al solo colore:** icona e testo su ogni stato.
-- **Pulsanti:** almeno 44 px.
-- **Per chi non è esperto:** linguaggio semplice, lettura ad alta voce, regole predefinite in base all'età.
-
-## Privacy
-
-- Testi, screenshot e video vengono analizzati **sul dispositivo**.
-- Si scaricano solo open data pubblici.
-- Nella modalità gestita gli amministratori vedono il tipo di contenuto bloccato. Il testo è visibile solo se la persona lo condivide, o se è un minore.
+- **Su Android e iOS** la protezione automatica di app e messaggi nativi richiede un'app nativa: `VpnService`/`NotificationListenerService` su Android, Content Blocker e filtro SMS su iOS. Oggi sul telefono si controllano screenshot, foto e video con «Condividi».
+- **L'elenco ufficiale dei siti autorizzati** del Ministero è protetto da una verifica anti-bot. Il riconoscimento usa il logo UE collegato al Ministero e la P.IVA negli open data.
+- **Le schede dei prodotti** sono sintesi informative per i prodotti più a rischio. Per gli altri medicinali FarmaScudo mostra classe ATC e principio attivo dalla banca dati AIFA.
+- **I prezzi dei farmaci da banco** sono liberi: FarmaScudo propone gli equivalenti AIFA e i comparatori, senza inventare prezzi.
 
 ## Struttura
 
 ```
-core/engine.js        motore di analisi (rischio, contesto, nomi camuffati, politiche)
-core/products.js      verifica del prodotto: classificazione, coerenza con l'annuncio, schede informative
-core/education.js     sensibilizzazione: rischi per categoria, consigli, quiz
-core/offers.js        confronto prezzi tra farmacie autorizzate (dati dimostrativi)
-core/report.js        esito compatto per estensione e pagine di prova
-core/samples.js       contenuti di esempio (fittizi)
-data/                 open data scaricati (Ministero della Salute, AIFA)
-app/                  PWA: scansione, prodotto, attività, famiglia/organizzazione, impara, impostazioni
-app/shots.js          screenshot, foto di prodotti e fotogrammi video di esempio (disegnati su canvas)
-agent/                servizio di sistema + script di installazione (systemd, launchd, Windows)
-extension/            estensione browser MV3
-scripts/serve.mjs     server della demo e centro di controllo (/api)
-demo/                 pagine web fittizie
-tests/                test del motore
+install.sh, install.ps1  installazione e disinstallazione
+core/                    motore, verifica prodotto, sensibilizzazione, alternative lecite, esito compatto, esempi (test)
+data/                    open data (Ministero della Salute, AIFA) e lista nera iniziale
+app/                     PWA (vendor/: librerie facoltative per l'uso offline)
+agent/                   servizio di sistema
+extension/               estensione MV3 (rules/ads.json: reti pubblicitarie)
+scripts/                 centro di controllo, build, aggiornamento dati
+demo/                    pagine di prova fittizie (in caso di problemi di rete)
+tests/                   31 test del motore
+PITCH.md                 scaletta della demo dal vivo con i siti reali
 ```
-
-## Dalla demo al prodotto
-
-| Piattaforma | Contenitore | Protezione di sistema |
-|---|---|---|
-| Windows / macOS / Linux | `agent/` come servizio + estensione browser preinstallata tramite policy | resolver DNS locale, cartella Screenshot, notifiche delle app di chat desktop |
-| Android | Capacitor + modulo nativo | `VpnService` (filtro DNS sul dispositivo), `NotificationListenerService` per WhatsApp, Telegram e SMS, «Condividi» per screenshot e video |
-| iOS | Capacitor + estensioni | Safari Content Blocker, `ILMessageFilterExtension` per gli SMS, Share Extension per screenshot e video |
-
-Restano da fare:
-- **Elenco ufficiale dei siti autorizzati alla vendita online:** il sito del Ministero è protetto da una verifica anti-bot, quindi l'accesso va concordato.
-- **Prezzi delle farmacie:** servono i feed reali delle farmacie autorizzate.
-- **Schede prodotto complete:** per tutti i medicinali vanno integrati i riassunti delle caratteristiche (RCP) e i fogli illustrativi AIFA.
-- **Avvisi ai familiari:** servono notifiche push e SMS.
-- **Aspetti legali:** gestione GDPR e revisione legale.
 
 ## Fonti
 
-- AIFA – Contrasto al crimine farmaceutico: https://www.aifa.gov.it/it/web/guest/contrasto-al-crimine-farmaceutico
-- AIFA – Banca dati dei farmaci: https://medicinali.aifa.gov.it/
-- Ministero della Salute – Autorizzazione alla vendita online: https://www.salute.gov.it/new/it/tema/farmacie/autorizzazione-alla-vendita-line/
-- D.Lgs. 19 febbraio 2014, n. 17: https://www.gazzettaufficiale.it/eli/id/2014/03/07/14G00027/sg
-- D.Lgs. 24 aprile 2006, n. 219: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2006-04-24;219
-- D.Lgs. 21 maggio 2004, n. 169 (integratori): https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2004-05-21;169
-- Reg. (UE) 1169/2011, Reg. (CE) 1924/2006, Reg. (UE) 432/2012, Reg. (UE) 2022/860: https://eur-lex.europa.eu
-- AIFA – Sei annunci online illeciti su dieci non vengono riconosciuti: https://www.aifa.gov.it/-/farmaci-contraffatti-sei-annunci-online-illeciti-su-dieci-non-vengono-riconosciuti
-- OMS – Allerte su prodotti medici falsificati: https://www.who.int/teams/regulation-prequalification/incidents-and-SF/full-list-of-who-medical-product-alerts
-- Open data: dati.salute.gov.it (dataset «farmacie» e «parafarmacie»), AIFA `confezioni.csv`
-
-Sono inventati:
-- nomi, venditori, domini, annunci e prezzi della demo;
-- le farmacie del confronto prezzi;
-- il marchio «Farmacia Demo Centrale».
-
-L'unica P.IVA reale (09384220019) viene dagli open data del Ministero e serve solo a mostrare il caso «venditore verificato». Le schede dei prodotti sono sintesi informative e non sostituiscono il foglio illustrativo.
+- AIFA – Contrasto al crimine farmaceutico, Banca dati dei farmaci, Progetto CAPSULE
+- Ministero della Salute – Autorizzazione alla vendita online; open data di farmacie e parafarmacie
+- D.Lgs. 17/2014, D.Lgs. 219/2006, D.Lgs. 169/2004, Reg. (UE) 1169/2011, Reg. (CE) 1924/2006, Reg. (UE) 432/2012, Reg. (UE) 2022/860
+- OMS – Allerte su prodotti medici falsificati
