@@ -10,7 +10,7 @@ set -e
 HUB='__HUB__'; CODE='__CODE__'; NAME='__NAME__'; SYSTEM='__SYSTEM__'
 SOURCE='__SOURCE__'; SUBDIR='__SUBDIR__'
 case "$HUB" in __*) HUB='' ;; esac; case "$CODE" in __*) CODE='' ;; esac; case "$NAME" in __*) NAME='' ;; esac; case "$SYSTEM" in __*) SYSTEM=0 ;; esac
-case "$SOURCE" in __*) SOURCE='https://github.com/GritHat/beautiful-hack-2026/archive/refs/heads/main.tar.gz'; SUBDIR='beautiful-hack-2026-main/day_1/challenge_1/farmascudo' ;; esac
+case "$SOURCE" in __*) SOURCE='https://github.com/GritHat/beautiful-hack-2026/archive/refs/heads/main.tar.gz'; SUBDIR='beautiful-hack-2026-main/day_1/challenge_2/farmascudo' ;; esac
 EXT=1; DRY=0
 while [ $# -gt 0 ]; do case "$1" in --system) SYSTEM=1 ;; --name) NAME="$2"; shift ;; --no-extension) EXT=0 ;; --dry-run) DRY=1 ;; --hub) HUB="$2"; shift ;; --code) CODE="$2"; shift ;; esac; shift; done
 

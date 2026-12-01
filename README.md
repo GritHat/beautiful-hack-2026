@@ -7,8 +7,7 @@ Repository del team per l'hackathon **Beautiful Hack 2026** (Codemotion, Roma).
 ```
 .
 ├── day_1/
-│   ├── challenge_1/   # Contrasto al crimine farmaceutico / vendita online illegale di farmaci
-│   └── challenge_2/   # Tempi di accesso ai farmaci innovativi in Italia/UE
+│   └── challenge_2/   # Contrasto al crimine farmaceutico / vendita online illegale di farmaci (FarmaScudo)
 └── README.md
 ```
 

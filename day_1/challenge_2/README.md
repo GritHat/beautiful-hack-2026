@@ -1,19 +1,17 @@
-# Day 1 — Challenge 2: Accesso ai farmaci innovativi
+# Day 1 — Challenge 2: Contrasto al crimine farmaceutico online
 
 > Brief ufficiale: _da incollare qui_
 
 ## Contesto
 
-In Europa i pazienti attendono sempre più a lungo i nuovi farmaci, con forti disuguaglianze tra Stati membri; in Italia servono quasi 400 giorni per l'accesso ai farmaci innovativi (EFPIA Patients W.A.I.T. Indicator 2025).
+Vendita online illegale di farmaci e farmaci contraffatti: secondo AIFA sei annunci online illeciti su dieci non vengono riconosciuti come tali dagli utenti. In Italia solo farmacie ed esercizi autorizzati (con logo comune UE) possono vendere online farmaci senza obbligo di ricetta (D.Lgs. 17/2014).
 
 ## Risorse
 
-- [EFPIA — Patients W.A.I.T. Indicator 2025 (PDF)](https://www.efpia.eu/media/mnfdwzax/efpia-patients-wait-indicator-2025.pdf)
-- [EFPIA — Patients in Europe waiting longer for new medicines](https://www.efpia.eu/news-events/the-efpia-view/statements-press-releases/patients-in-europe-waiting-longer-for-new-medicines-as-inequality-grows-between-member-states/)
-- [ClinicalTrials.gov](https://www.clinicaltrials.gov/)
-- [La ricerca siamo noi — Accademia dei Pazienti](https://laricercasiamonoi.accademiadeipazienti.org/)
-- [Fortune Italia — Farmaci innovativi, tempi di attesa Italia vs UE](https://www.fortuneita.com/2026/05/20/farmaci-innovativi-italia-tempi-attesa-ue/)
-- [Il Sole 24 Ore — Innovative drugs: almost 400 days in Italy](https://en.ilsole24ore.com/art/innovative-drugs-almost-400-days-to-have-them-in-italia-and-now-the-trump-effect-is-feared-AIhr1s9C)
+- [AIFA — Contrasto al crimine farmaceutico](https://www.aifa.gov.it/it/web/guest/contrasto-al-crimine-farmaceutico)
+- [Ministero della Salute — Autorizzazione alla vendita online](https://www.salute.gov.it/new/it/tema/farmacie/autorizzazione-alla-vendita-line/)
+- [Gazzetta Ufficiale — D.Lgs. 19 febbraio 2014, n. 17](https://www.gazzettaufficiale.it/eli/id/2014/03/07/14G00027/sg)
+- [AIFA — Farmaci contraffatti: 6 annunci illeciti su 10 non riconosciuti](https://www.aifa.gov.it/-/farmaci-contraffatti-sei-annunci-online-illeciti-su-dieci-non-vengono-riconosciuti)
 
 ## Idea
 

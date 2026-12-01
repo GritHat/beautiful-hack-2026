@@ -56,7 +56,7 @@ type Options struct {
 }
 
 const githubSource = "https://github.com/GritHat/beautiful-hack-2026/archive/refs/heads/main"
-const githubSubdir = "beautiful-hack-2026-main/day_1/challenge_1/farmascudo"
+const githubSubdir = "beautiful-hack-2026-main/day_1/challenge_2/farmascudo"
 const nodeVersion = "v22.12.0"
 
 var (
