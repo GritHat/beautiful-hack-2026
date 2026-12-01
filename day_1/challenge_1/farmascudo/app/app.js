@@ -145,10 +145,9 @@
     group: null, policy: null, role: 'member', devices: [],
     hub: { ok: false, setup: false, lan: [], root: '' },
     agent: null, ext: null,                    // stato reale di servizio di sistema ed estensione su questo computer
-    feed: [], filter: 'all', homeKind: 'all',
+    feed: [], filter: 'all',
     settings: store.get('settings', { fs: 17, contrast: false, theme: 'auto', motion: 'auto', simple: false, speak: false }),
     adv: store.get('adv', { channels: Object.fromEntries(KIND_ORDER.map(k => [k, true])), allow: '', block: '', custom: false, block_t: 60, warn_t: 25 }),
-    scanTab: 'image', prodTab: 'image',
   };
   let seq = 0;
   const reduced = () => st.settings.motion === 'reduce' || (st.settings.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -263,11 +262,13 @@
   function announce(msg, urgent = false) { const el = $(urgent ? '#sr-alert' : '#sr-status'); el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 50); }
 
   /* ------------------------------------------------------------ navigazione */
-  const NAV = [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['product', 'Prodotto', 'pill'], ['whatsapp', 'Telegram', 'send'], ['activity', 'Attività', 'activity'],
-    ['group', null, 'users'], ['learn', 'Impara', 'grad'], ['sources', 'Fonti e dati ufficiali', 'book'], ['settings', 'Impostazioni', 'settings']];
+  const NAV = [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['activity', 'Attività', 'activity'], ['whatsapp', 'Telegram', 'send'],
+    ['group', null, 'users'], ['learn', 'Impara', 'grad'], ['settings', 'Impostazioni', 'settings']];
+  /** Vecchi indirizzi: "Prodotto" e "Fonti" sono ora dentro "Controlla" e "Impara". */
+  const ALIAS = { product: 'scan', sources: 'learn' };
   const navLabel = l => l || (G()?.mode === 'family' ? 'Famiglia' : G()?.mode === 'org' ? 'Persone e dispositivi' : 'Dispositivi');
   const visibleNav = () => NAV.filter(([id]) => id !== 'group' || canWatch());
-  const TABS = () => [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['product', 'Prodotto', 'pill'], ['activity', 'Attività', 'activity'], ...(canWatch() ? [['group', null, 'users']] : []), ['more', 'Altro', 'menu']];
+  const TABS = () => [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['activity', 'Attività', 'activity'], ...(canWatch() ? [['group', null, 'users']] : []), ['more', 'Altro', 'menu']];
   const protectionOk = () => !!(st.ext || st.agent || st.proxy);
 
   function renderNav() {
@@ -285,12 +286,13 @@
     const tabs = TABS();
     $('#tabbar').style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
     $('#tabbar').innerHTML = tabs.map(([id, l, i]) => {
-      const on = st.route === id || (id === 'more' && ['learn', 'sources', 'settings', 'more', 'whatsapp'].includes(st.route));
+      const on = st.route === id || (id === 'more' && ['learn', 'settings', 'more', 'whatsapp'].includes(st.route));
       return `<button class="${on ? 'active' : ''}" data-go="${id}" ${on ? 'aria-current="page"' : ''}>${ic(i)}<span>${navLabel(l).split(' ')[0]}</span></button>`;
     }).join('');
   }
   function go(r, focus = true) {
-    st.route = r;
+    st.route = ALIAS[r] || r;
+    r = st.route;
     if (routeOf() !== r) history.replaceState(null, '', '#' + r);
     render(); window.scrollTo({ top: 0 });
     if (focus) $('#main h1')?.focus();
@@ -303,81 +305,55 @@
 
   V.home = () => {
     const m = me();
+    const ok = protectionOk();
     return `${topbar(`Ciao${m.name && m.name !== 'Tu' ? ' ' + esc(m.name) : ''}!`, new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}
-    <section class="hero ${protectionOk() ? '' : 'todo'}" aria-labelledby="hero-t">
-      <div class="shield-wrap" aria-hidden="true"><span class="ring"></span><span class="ring"></span><span class="ring"></span><div class="core">${ic(protectionOk() ? 'shieldCheck' : 'shield')}</div></div>
+    <section class="hero ${ok ? '' : 'todo'}" aria-labelledby="hero-t">
+      <div class="shield-wrap" aria-hidden="true"><span class="ring"></span><span class="ring"></span><span class="ring"></span><div class="core">${ic(ok ? 'shieldCheck' : 'shield')}</div></div>
       <div>
-        <h2 id="hero-t" class="hero-t">${protectionOk() ? 'Sei protetto' : 'Completa la protezione'}</h2>
-        <p>${protectionOk() ? `FarmaScudo blocca siti, inserzioni, messaggi e video che vendono farmaci in modo illegale o prodotti non conformi, e ti spiega perché sono pericolosi.`
-          : mobile() ? 'Su questo telefono puoi controllare screenshot, foto e video: tocca "Condividi → FarmaScudo" da qualsiasi app, oppure usa il pulsante qui sotto.'
-            : 'Per bloccare davvero la navigazione installa l\'estensione del browser e il servizio di sistema: bastano due minuti.'}</p>
+        <h2 id="hero-t" class="hero-t">${ok ? 'Sei protetto' : 'Completa la protezione'}</h2>
+        <p>${ok ? 'FarmaScudo blocca siti, inserzioni, messaggi e video che vendono farmaci in modo illegale e ti spiega perché.'
+          : mobile() ? 'Da questo telefono puoi controllare screenshot, foto e video, anche con «Condividi → FarmaScudo» da qualsiasi app.'
+            : 'Installa la protezione per bloccare davvero i siti pericolosi: basta un clic.'}</p>
         <div class="row wrap" style="margin-top:18px">
-          ${!protectionOk() && !mobile() ? `<button class="btn light big" data-act="install">${ic('download')} Installa la protezione</button>` : ''}
-          <button class="btn ${protectionOk() || mobile() ? 'light big' : 'ghost light-ghost'}" data-go="scan">${ic('scan')} Controlla uno screenshot o un video</button>
+          ${!ok && !mobile() ? `<button class="btn light big" data-act="install">${ic('download')} Installa la protezione</button>` : ''}
+          <button class="btn ${ok || mobile() ? 'light big' : 'ghost light-ghost'}" data-go="scan">${ic('scan')} Controlla qualcosa</button>
         </div>
       </div>
     </section>
     <div class="grid g-3" style="margin-top:18px" data-region="layers">${REGION.layers()}</div>
-    <div class="grid g-4" style="margin-top:18px" data-region="stats">${REGION.stats()}</div>
     <div class="grid g-home" style="margin-top:18px">
       <section class="card" aria-labelledby="live-t">
         <div class="row between wrap" style="margin-bottom:12px"><h2 id="live-t">Ultimi controlli</h2><button class="btn ghost sm" data-go="activity">Vedi tutto →</button></div>
-        <div class="kinds" role="group" aria-label="Filtra per tipo di contenuto" data-region="kinds">${REGION.kinds()}</div>
         <div class="feed" data-region="homefeed">${REGION.homefeed()}</div>
       </section>
-      <div class="stack">
-        <div data-region="lastblock">${REGION.lastblock()}</div>
-        <section class="card flat tip" aria-labelledby="fact-t">
-          <div class="row" style="align-items:flex-start;gap:14px">${ic('info')}<div><h3 id="fact-t">Lo sapevi?</h3>
-            <p class="small" style="margin-top:4px"><b>${EDU.FACTS[0].n}</b> ${EDU.FACTS[0].t} (AIFA, progetto CAPSULE).</p>
-            <button class="btn sm" data-go="learn" style="margin-top:10px">${ic('grad')} Mettiti alla prova: 4 domande</button></div></div>
-        </section>
-      </div>
+      <section class="card" aria-labelledby="sum-t"><h2 id="sum-t" style="margin-bottom:8px">Riepilogo</h2><ul class="stat-list" data-region="stats">${REGION.stats()}</ul></section>
     </div>`;
   };
 
   REGION.layers = () => {
     const L = [
-      mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa: blocca i siti pericolosi in tutti i browser e le app del telefono' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi, ti guidiamo noi' : 'Non disponibile: il centro di controllo va avviato per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
-        : ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : 'Estensione non rilevata in questo browser. Se l\'hai appena installata, ricarica questa pagina (F5).', st.ext ? 'ok' : 'todo'],
-      ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.systemBlock ? 'blocco di sistema per tutti i browser e le app' : 'notifiche e cartella screenshot'} · modalità ${esc(st.agent.mode)}` : mobile() ? 'Non disponibile sul telefono' : 'Non installato', st.agent ? 'ok' : mobile() ? 'na' : 'todo'],
-      ...(mobile() ? [['chat', 'Canale Telegram', st.wa?.linked ? 'Attivo: mandagli screenshot, foto, video, link o testi' : st.hub.whatsapp || st.hub.telegram ? 'Da attivare con un tocco' : 'Anteprima disponibile nella sezione Telegram', st.wa?.linked ? 'ok' : st.hub.whatsapp || st.hub.telegram ? 'todo' : 'na']] : []),
+      mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa, in tutti i browser e le app' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi' : 'Non disponibile: avvia il centro per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
+        : ['puzzle', 'Estensione del browser', st.ext ? `Attiva · versione ${esc(st.ext)}` : 'Non rilevata in questo browser. Se l\'hai appena installata, ricarica la pagina.', st.ext ? 'ok' : 'todo'],
+      mobile() ? ['send', 'Canale Telegram', st.wa?.linked ? 'Attivo: mandagli screenshot, foto e video' : st.hub.telegram || st.hub.whatsapp ? 'Da attivare con un tocco' : 'Prova l\'anteprima', st.wa?.linked ? 'ok' : st.hub.telegram || st.hub.whatsapp ? 'todo' : 'na']
+        : ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.ocr ? 'legge gli screenshot' : 'avvisi e notifiche'}` : 'Non installato', st.agent ? 'ok' : 'todo'],
       ['link', 'Centro di controllo', st.dev && st.hub.ok ? `${MODES[G()?.mode || 'personal']?.label || ''} · ${plural(st.devices.length || 1, 'dispositivo', 'dispositivi')}` : st.dev ? 'Non raggiungibile in questo momento' : 'Non collegato', st.dev && st.hub.ok ? 'ok' : st.dev ? 'todo' : 'na'],
     ];
     return L.map(([i, t, d, s]) => `<div class="card layer-card ${s}"><span class="lc-ic" aria-hidden="true">${ic(i)}</span><div><b>${t}</b><p class="small muted">${d}</p></div>
-      <span class="badge ${s === 'ok' ? 'b-safe' : s === 'todo' ? 'b-warning' : 'b-info'}">${s === 'ok' ? `${ic('check')} Attivo` : s === 'todo' ? 'Da completare' : 'Non disponibile'}</span>
-      ${s === 'todo' ? (i === 'chat' ? `<button class="btn sm" data-go="whatsapp">${ic('chat')} Attiva</button>` : `<button class="btn sm" data-act="install">${ic('download')} Come attivarlo</button>`) : i === 'chat' && s === 'na' ? `<button class="btn sm" data-go="whatsapp">${ic('chat')} Prova</button>` : ''}</div>`).join('');
+      ${s === 'ok' ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : i === 'send' ? `<button class="btn sm" data-go="whatsapp">${ic('send')} ${s === 'todo' ? 'Attiva' : 'Prova'}</button>` : s === 'todo' && i !== 'link' ? `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>` : `<span class="badge ${s === 'todo' ? 'b-warning' : 'b-info'}">${s === 'todo' ? 'Da controllare' : 'Non disponibile'}</span>`}</div>`).join('');
   };
   REGION.stats = () => {
     const devScanned = st.devices.reduce((a, d) => a + (d.stats?.scanned || 0), 0);
-    const blocked = st.feed.filter(f => f.r.level === 'danger').length;
-    const warned = st.feed.filter(f => f.r.level === 'warning').length;
-    const misleading = st.feed.filter(f => f.r.inspection?.issues.length || f.r.productSummary?.includes(':')).length;
-    return [['Contenuti controllati', Math.max(devScanned, st.feed.length) + (st.agent?.stats?.scanned || 0), 'eye', 'var(--info)', 'var(--info-soft)'],
-      ['Offerte illegali bloccate', blocked, 'shieldX', 'var(--danger)', 'var(--danger-soft)'],
-      ['Avvisi di attenzione', warned, 'alert', 'var(--warn)', 'var(--warn-soft)'],
-      ['Prodotti non conformi', misleading, 'pill', 'var(--brand)', 'var(--brand-soft)']]
-      .map(([l, n, i, c, bg]) => `<div class="card stat"><p class="l"><span class="ic" style="color:${c};background:${bg}" aria-hidden="true">${ic(i)}</span>${l}</p><p class="n">${nf(n)}</p></div>`).join('');
-  };
-  REGION.kinds = () => {
-    const pharma = st.feed.filter(f => f.r.pharma);
-    const btn = (k, label, icon, n, bad) => `<button class="kind ${st.homeKind === k ? 'on' : ''}" data-hk="${k}" aria-pressed="${st.homeKind === k}">${ic(icon)}<span class="kl">${label}</span><span class="kn">${n}</span>${bad ? `<span class="badge b-danger">${bad} <span class="sr-only">bloccati</span></span>` : ''}</button>`;
-    return btn('all', 'Tutto', 'scan', pharma.length, pharma.filter(f => f.r.level === 'danger').length)
-      + KIND_ORDER.map(k => { const l = pharma.filter(f => f.r.kind === k); return l.length ? btn(k, KIND[k].label, KIND[k].icon, l.length, l.filter(f => f.r.level === 'danger').length) : ''; }).join('');
+    const n = lv => st.feed.filter(f => f.r.level === lv).length;
+    const misleading = st.feed.filter(f => f.r.inspection?.issues.length).length;
+    return [['Contenuti controllati', Math.max(devScanned, st.feed.length) + (st.agent?.stats?.scanned || 0), 'eye', 'var(--info)', 'var(--info-soft)', 'all'],
+      ['Offerte illegali bloccate', n('danger'), 'shieldX', 'var(--danger)', 'var(--danger-soft)', 'danger'],
+      ['Contenuti sospetti', n('warning'), 'alert', 'var(--warn)', 'var(--warn-soft)', 'warning'],
+      ['Prodotti non conformi', misleading, 'pill', 'var(--brand)', 'var(--brand-soft)', '']]
+      .map(([l, v, i, c, bg]) => `<li><span class="ic" style="color:${c};background:${bg}" aria-hidden="true">${ic(i)}</span><span>${l}</span><b>${nf(v)}</b></li>`).join('');
   };
   REGION.homefeed = () => {
-    const list = st.feed.filter(f => f.r.pharma && (st.homeKind === 'all' || f.r.kind === st.homeKind)).slice(0, 6);
-    return list.map(feedItem).join('') || `<div class="empty">${ic('shieldCheck', 'i big-ic')}<p style="margin-top:10px"><b>Nessuna offerta di farmaci per ora.</b><br><span class="small">Qui compariranno i siti, le inserzioni, i messaggi e i video controllati su ${managed() ? 'tutti i dispositivi del gruppo' : 'questo dispositivo'}.</span></p></div>`;
-  };
-  REGION.lastblock = () => {
-    const last = st.feed.find(f => f.r.level === 'danger');
-    if (!last) return '';
-    return `<button class="card click lastblock" data-open="${last.id}">
-      <span class="row" style="margin-bottom:10px"><span class="badge b-danger">${ic('shieldX')} Ultimo blocco</span><span class="tiny">${ago(last.time)}</span></span>
-      <span class="h3">${esc(titleOf(last))}</span>
-      <span class="muted small" style="display:block;margin:6px 0 10px">${KIND[last.r.kind]?.one || ''}${managed() && memberOf(last.member) ? ' · ' + esc(memberOf(last.member).name) : ''} · ${esc(devLabel(last.device))}</span>
-      ${last.r.signals.slice(0, 3).map(s => `<span class="row small" style="margin:6px 0">${ic('x')}<span>${esc(s.label)}</span></span>`).join('')}
-    </button>`;
+    const list = st.feed.filter(f => f.r.pharma).slice(0, 5);
+    return list.map(feedItem).join('') || `<div class="empty">${ic('shieldCheck', 'i big-ic')}<p style="margin-top:10px"><b>Ancora nessuna offerta di farmaci.</b><br><span class="small">Qui compariranno siti, inserzioni, messaggi e video controllati su ${managed() ? 'tutti i dispositivi del gruppo' : 'questo dispositivo'}.</span></p></div>`;
   };
 
   function feedItem(f) {
@@ -407,35 +383,54 @@
   };
 
   /* ------------------------------------------------------- scansione manuale */
-  const examples = (inner) => `<details class="examples"><summary class="small">Non hai un contenuto a portata di mano? Prova con un esempio</summary>${inner}</details>`;
-  V.scan = () => `${topbar('Controlla un contenuto', 'Hai un dubbio su un messaggio, un video, un\'inserzione o un sito? Mandacelo: ti diciamo subito se è sicuro')}
-    <div class="seg" role="tablist" aria-label="Cosa vuoi controllare">
-      ${[['image', 'Screenshot o foto', 'image'], ['video', 'Video', 'video'], ['text', 'Testo o link', 'text']].map(([k, l, i]) =>
-        `<button role="tab" id="tab-${k}" aria-controls="panel-scan" aria-selected="${st.scanTab === k}" tabindex="${st.scanTab === k ? 0 : -1}" class="${st.scanTab === k ? 'on' : ''}" data-tab="${k}">${ic(i)} ${l}</button>`).join('')}
-    </div>
-    <div class="grid g-2" style="align-items:start;margin-top:16px">
-      <div class="card stack" id="panel-scan" role="tabpanel" aria-labelledby="tab-${st.scanTab}">${scanPanel()}</div>
-      <section id="ck-out" class="card" aria-live="polite" aria-label="Risultato del controllo"><div class="empty">${ic('shieldCheck', 'i big-ic')}<p style="margin-top:10px">Il risultato apparirà qui.<br><span class="tiny">Testo, immagini e video vengono analizzati su questo dispositivo: non li inviamo a nessuno.</span></p></div></section>
-    </div>`;
+  const examples = (inner) => `<details class="examples"><summary class="small">Non hai niente a portata di mano? Prova con un esempio</summary>${inner}</details>`;
+  const WHERE = [['auto', 'Non so / riconoscilo tu'], ['message:whatsapp', 'In una chat (WhatsApp, Telegram…)'], ['message:sms', 'In un SMS'], ['video:tiktok', 'In un video (TikTok, Reels, YouTube)'], ['sponsored:instagram', 'In un\'inserzione sponsorizzata'], ['post:facebook', 'In un post sui social'], ['listing:subito', 'Su un sito di annunci'], ['web:web', 'Su un sito web'], ['email:email', 'In una email']];
+  V.scan = () => `${topbar('Controlla', 'Messaggio, inserzione, video, sito o confezione: scopri se è sicuro comprarlo e cos\'è davvero il prodotto')}
+    <section class="card check-in" aria-labelledby="in-t">
+      <h2 id="in-t" class="sr-only">Cosa vuoi controllare</h2>
+      <div class="check-grid">
+        <label class="drop" for="ck-file" id="drop">${ic('upload', 'i big-ic')}<b>Carica uno screenshot, una foto o un video</b>
+          <span class="small muted">Oppure trascinalo qui o incollalo con Ctrl+V</span></label>
+        <input id="ck-file" class="sr-only" type="file" accept="image/*,video/*">
+        <div class="stack" style="gap:10px">
+          <div><label class="lbl" for="ck-text">Oppure scrivi un testo, un link o il nome del prodotto</label>
+            <textarea id="ck-text" rows="3" placeholder="Es. «Vendo Ozempic senza ricetta…», un indirizzo web, oppure «melatonina 5 mg»"></textarea></div>
+          <div id="ck-sugg" class="row wrap" aria-live="polite"></div>
+          <div class="row wrap between" style="gap:12px">
+            <div class="row" style="gap:8px;flex:1;min-width:220px"><label class="small" for="ck-kind">Dove l'hai visto?</label>
+              <select id="ck-kind" style="flex:1;min-width:0">${WHERE.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+            <button class="btn primary big" data-act="analyze">${ic('shieldCheck')} Controlla</button>
+          </div>
+        </div>
+      </div>
+      ${examples(`<div class="samples">${SH.SHOTS.map(x => `<button class="sample" data-shot="${x.id}"><canvas data-thumb="${x.id}" width="120" height="160" aria-hidden="true"></canvas><span>${x.label}</span></button>`).join('')}
+        ${SH.PRODUCTS.map(x => `<button class="sample" data-prod="${x.id}"><canvas data-pthumb="${x.id}" width="120" height="167" aria-hidden="true"></canvas><span>${x.label}</span></button>`).join('')}
+        ${SH.VIDEOS.map(v => `<button class="sample" data-vid="${v.id}"><canvas data-vthumb="${v.id}" width="120" height="160" aria-hidden="true"></canvas><span>${v.label}</span></button>`).join('')}</div>
+        <div class="row wrap" style="margin-top:10px">${['msg-xanax', 'tt-ozempic', 'ad-hcq', 'web-tachipirina'].map(id => { const a = FS_SAMPLE(id); return `<button class="chip" data-sample="${id}">${ic('text')} ${esc(a.title.slice(0, 28))}${a.title.length > 28 ? '…' : ''}</button>`; }).join('')}</div>`)}
+      <p class="tiny" style="margin-top:8px">${ic('lock')} Testi, immagini e video vengono letti su questo dispositivo. La stessa verifica avviene in automatico su siti, inserzioni e messaggi.</p>
+    </section>
+    <div id="ck-out" aria-live="polite" aria-label="Risultato del controllo">${emptySplit()}</div>`;
 
-  function scanPanel() {
-    if (st.scanTab === 'image') return `
-      <label class="drop" for="ck-file" id="drop">${ic('upload', 'i big-ic')}<b>Scegli uno screenshot o una foto</b>
-        <span class="small muted">Oppure trascinalo qui, o incollalo con Ctrl+V</span><span class="tiny">Sul telefono: dalla galleria o da qualsiasi app tocca "Condividi" → FarmaScudo</span></label>
-      <input id="ck-file" class="sr-only" type="file" accept="image/*">
-      ${examples(`<div class="samples">${SH.SHOTS.map(s => `<button class="sample" data-shot="${s.id}"><canvas data-thumb="${s.id}" width="120" height="160" aria-hidden="true"></canvas><span>${s.label}</span></button>`).join('')}</div>`)}`;
-    if (st.scanTab === 'video') return `
-      <label class="drop" for="ck-video">${ic('video', 'i big-ic')}<b>Scegli un video o una registrazione dello schermo</b><span class="small muted">Leggiamo le scritte che compaiono nel video (fino a 8 fotogrammi)</span></label>
-      <input id="ck-video" class="sr-only" type="file" accept="video/*">
-      <div><label class="lbl" for="ck-caption">Descrizione o didascalia del video (facoltativa)</label><textarea id="ck-caption" rows="3" style="min-height:90px" placeholder="Es. «Link in bio, codice sconto…»"></textarea></div>
-      ${examples(`<div class="samples">${SH.VIDEOS.map(v => `<button class="sample" data-vid="${v.id}"><canvas data-vthumb="${v.id}" width="120" height="160" aria-hidden="true"></canvas><span>${v.label}</span></button>`).join('')}</div>`)}`;
-    return `
-      <div><label class="lbl" for="ck-text">Testo del messaggio, del post o dell'annuncio</label><textarea id="ck-text" placeholder="Es. «Vendo Ozempic senza ricetta, pagamento con ricarica…»"></textarea></div>
-      <div><label class="lbl" for="ck-url">Link (facoltativo)</label><input id="ck-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off"></div>
-      <div><label class="lbl" for="ck-kind">Dove l'hai visto?</label>
-        <select id="ck-kind">${[['message:whatsapp', 'In una chat (WhatsApp, Telegram, Messenger)'], ['message:sms', 'In un SMS'], ['video:tiktok', 'In un video (TikTok, Reels, YouTube)'], ['sponsored:instagram', 'In un\'inserzione sponsorizzata'], ['post:facebook', 'In un post sui social'], ['listing:subito', 'Su un sito di annunci'], ['web:web', 'Su un sito web'], ['email:email', 'In una email']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-      <button class="btn primary big" data-act="analyze">${ic('shieldCheck')} Controlla adesso</button>
-      ${examples(`<div class="row wrap">${['msg-xanax', 'tt-ozempic', 'ad-hcq', 'web-tachipirina'].map(id => { const a = FS_SAMPLE(id); return `<button class="chip" data-sample="${id}">${esc(a.title.slice(0, 28))}${a.title.length > 28 ? '…' : ''}</button>`; }).join('')}</div>`)}`;
+  const PANES = { safe: ['shieldCheck', 'È sicuro comprarlo?'], prod: ['pill', 'Cos\'è davvero il prodotto?'] };
+  const paneHead = (k, id) => `<h2 class="pane-t" id="${k}-${id}">${ic(PANES[k][0])} ${PANES[k][1]}</h2>`;
+  function emptySplit() {
+    return `<div class="split">
+      <section class="card pane empty-pane" aria-labelledby="safe-e">${paneHead('safe', 'e')}<p class="small muted">Livello di rischio, venditore, canale di vendita e cosa fare.</p></section>
+      <section class="card pane empty-pane" aria-labelledby="prod-e">${paneHead('prod', 'e')}<p class="small muted">Farmaco con ricetta, da banco o integratore; per cosa è approvato, effetti collaterali e se l'annuncio dice il vero.</p></section>
+    </div>`;
+  }
+  /** Risultato unico: a sinistra la sicurezza dell'acquisto, a destra la scheda del prodotto. */
+  function splitResult(item) {
+    return `<div class="split">
+      <section class="card pane" aria-labelledby="safe-${item.id}">${paneHead('safe', item.id)}${safetyPane(item)}</section>
+      <section class="card pane" aria-labelledby="prod-${item.id}">${paneHead('prod', item.id)}${productPane(item)}</section>
+    </div>`;
+  }
+  function productPane(item) {
+    const r = item.r, ins = r.inspection;
+    const cmp = PR.compare(item.ad, r);
+    if (!ins || !ins.products.length) return `${r.productSummary ? `<p class="notice">${ic('pill')}<span>${esc(r.productSummary)}</span></p>` : `<div class="notice">${ic('info')}<div><b>Nessun farmaco o integratore riconosciuto</b><p class="small">Scrivi il nome commerciale o il principio attivo, oppure fotografa il lato della confezione con la composizione.</p></div></div>`}${cmp ? priceBlock(cmp, item) : ''}`;
+    return `<div class="row wrap" style="margin-bottom:10px">${speakBtn(spokenProduct(ins), 'Ascolta la scheda')}</div>${productBlock(ins, item, true, true)}${cmp ? priceBlock(cmp, item) : ''}`;
   }
   function drawThumbs() {
     $$('canvas[data-thumb]').forEach(c => { const s = SH.SHOTS.find(x => x.id === c.dataset.thumb); c.getContext('2d').drawImage(SH.draw(s.spec, .3), 0, 0, 120, 160); });
@@ -478,9 +473,10 @@
 
   let OUT = '#ck-out';
   function progressUI(title, previewHtml) {
-    $(OUT).innerHTML = `<h2 style="margin-bottom:12px">${title}</h2>${previewHtml || ''}
+    $(OUT).innerHTML = `<div class="card"><h2 style="margin-bottom:12px">${title}</h2>${previewHtml || ''}
       <div class="steps">${['Leggo il testo nell\'immagine (sul dispositivo)', 'Riconosco piattaforma e tipo di contenuto', 'Confronto con banca dati AIFA ed elenchi del Ministero', 'Verifico il prodotto e cerco i segnali delle truffe'].map(s => `<div class="step"><span class="st" aria-hidden="true"></span>${s}</div>`).join('')}</div>
-      <div class="pbar" role="progressbar" aria-label="Lettura del testo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:0%"></i></div>`;
+      <div class="pbar" role="progressbar" aria-label="Lettura del testo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:0%"></i></div></div>`;
+    $(OUT)?.scrollIntoView({ block: 'nearest' });
     const els = $$(OUT + ' .step');
     const bar = $(OUT + ' .pbar');
     ocrProgress = p => { bar.setAttribute('aria-valuenow', Math.round(p * 100)); bar.firstElementChild.style.width = Math.round(p * 100) + '%'; };
@@ -530,13 +526,13 @@
     return out;
   }
   function manualFallback(preview) {
-    $(OUT).innerHTML = `${preview}<div class="notice warn" role="alert">${ic('alert')}<div><b>Non riesco a leggere il testo</b><p class="small">La lettura delle immagini non è disponibile (manca la connessione e i file locali non sono installati). Scrivi qui sotto le parole che vedi e controllo io.</p></div></div>
+    $(OUT).innerHTML = `<div class="card">${preview}<div class="notice warn" role="alert">${ic('alert')}<div><b>Non riesco a leggere il testo</b><p class="small">La lettura delle immagini non è disponibile (manca la connessione e i file locali non sono installati). Scrivi qui sotto le parole che vedi e controllo io.</p></div></div>
       <label class="lbl" for="ck-manual" style="margin-top:12px">Testo che vedi</label><textarea id="ck-manual"></textarea>
-      <button class="btn primary" data-act="manual" style="margin-top:10px">${ic('shieldCheck')} Controlla</button>`;
+      <button class="btn primary" data-act="manual" style="margin-top:10px">${ic('shieldCheck')} Controlla</button></div>`;
     $('#ck-manual').focus();
   }
   function ocrBox(text, fromOcr, kind, channel, ctx) {
-    return `<details class="ocr" ${st.settings.simple ? '' : 'open'}><summary>${ic('text')} Testo letto ${fromOcr ? 'dall\'immagine' : '(esempio)'}${ctx.channel || kind ? ` · ${[CH[channel]?.label, KIND[kind]?.one].filter(Boolean).join(' · ')}` : ''}</summary>
+    return `<details class="ocr"><summary>${ic('text')} Testo letto ${fromOcr ? 'dall\'immagine' : '(esempio)'}${ctx.channel || kind ? ` · ${[CH[channel]?.label, KIND[kind]?.one].filter(Boolean).join(' · ')}` : ''}</summary>
         <label class="sr-only" for="ocr-text">Testo letto, modificabile</label><textarea id="ocr-text" rows="4">${esc(text.trim())}</textarea>
         <button class="btn sm" data-act="reanalyze" data-kind="${kind}" data-channel="${channel}">${ic('refresh')} Ricontrolla con il testo corretto</button></details>`;
   }
@@ -546,26 +542,47 @@
     const channel = ctx.channel || (kind === 'video' ? 'tiktok' : '');
     const ad = { text, url: ctx.url, channel, kind, partial: true, source: `${label}${channel && CH[channel] ? ' · ' + CH[channel].label : ''}`, title: text.split('\n').map(s => s.trim()).find(s => s.length > 8)?.slice(0, 70) || label };
     const item = checkManual(ad);
-    $(OUT).innerHTML = `${preview}${ocrBox(text, fromOcr, kind, channel, ctx)}${OUT === '#pr-out' ? productResult(item) : analysisView(item, true)}`;
+    $(OUT).innerHTML = `<div class="card src-strip">${preview}${ocrBox(text, fromOcr, kind, channel, ctx)}</div>${splitResult(item)}`;
     afterResult(item);
   }
   function afterResult(item) {
     renderNav(); refresh();
+    const ex = $('#main details.examples'); if (ex) ex.open = false;
+    $('#ck-out')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
     announce(`${item.r.verdict}. ${item.r.level === 'danger' ? 'Non comprare e non inviare soldi.' : ''}`, item.r.level === 'danger');
     if (st.settings.speak) speak(spokenSummary(item));
   }
+  const URL_RE = /\bhttps?:\/\/[^\s<>"]+|\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:it|com|net|org|eu|shop|store|online|info|biz|co|io|me)(?:\/[^\s<>"]*)?/i;
   async function runCheck() {
-    const text = $('#ck-text').value.trim(), url = $('#ck-url').value.trim();
-    const [kind, channel] = $('#ck-kind').value.split(':');
-    if (!text && !url) { $('#ck-text').setAttribute('aria-invalid', 'true'); announce('Scrivi il testo o incolla un link'); $('#ck-text').focus(); return; }
-    $('#ck-text').removeAttribute('aria-invalid');
-    $('#ck-out').innerHTML = `<h2 style="margin-bottom:14px">Analisi in corso…</h2><div class="steps">${['Riconosco i farmaci nel testo, anche se camuffati', 'Confronto con la banca dati AIFA', 'Verifico il venditore negli elenchi del Ministero della Salute', 'Verifico il prodotto e cerco i segnali delle truffe'].map(s => `<div class="step"><span class="st" aria-hidden="true"></span>${s}</div>`).join('')}</div>`;
-    for (const el of $$('#ck-out .step')) { el.classList.add('run'); await sleep(250); el.classList.replace('run', 'done'); el.querySelector('.st').innerHTML = ic('check'); }
-    const sample = st.lastSample && FS_SAMPLE(st.lastSample);
-    const same = sample?.text === text;
-    const ad = { text, url, channel, kind, source: same ? sample.source : (CH[channel]?.label || 'Controllo manuale'), title: same ? sample.title : (text.split('\n')[0].slice(0, 70) || url), price: same ? sample.price : undefined, commerce: kind === 'web' ? undefined : undefined };
+    const el = $('#ck-text'), raw = el.value.trim();
+    if (!raw) { el.setAttribute('aria-invalid', 'true'); announce('Scrivi un testo, un link o il nome di un prodotto'); el.focus(); return; }
+    el.removeAttribute('aria-invalid'); $('#ck-sugg').innerHTML = '';
+    const sel = $('#ck-kind').value;
+    const m = raw.match(URL_RE);
+    const url = m ? (/^https?:/i.test(m[0]) ? m[0] : 'https://' + m[0]) : '';
+    const onlyLink = url && raw.replace(m[0], '').trim().length < 15;
+    $('#ck-out').innerHTML = `<div class="card"><h2 style="margin-bottom:14px">Sto controllando…</h2><div class="steps">${[onlyLink ? 'Apro la pagina e leggo cosa vende' : 'Riconosco farmaci e integratori, anche se camuffati', 'Confronto con la banca dati AIFA', 'Verifico il venditore negli elenchi del Ministero della Salute', 'Verifico il prodotto e cerco i segnali delle truffe'].map(x => `<div class="step"><span class="st" aria-hidden="true"></span>${x}</div>`).join('')}</div></div>`;
+    const steps = $$('#ck-out .step');
+    const tick = async i => { steps[i].classList.add('run'); await sleep(200); steps[i].classList.replace('run', 'done'); steps[i].querySelector('.st').innerHTML = ic('check'); };
+    let ad, note = '';
+    const sample = FS_SAMPLES.find(x => x.text === raw);
+    if (sample) ad = { ...sample };
+    else if (onlyLink) {
+      steps[0].classList.add('run');
+      try {
+        if (!st.dev || !st.hub.ok) throw new Error('centro di controllo non raggiungibile');
+        const p = await hubFetch('/api/fetch-page', { method: 'POST', body: JSON.stringify({ url }), timeout: 15000 });
+        ad = { text: p.text, url: p.url, kind: 'web', channel: 'web', commerce: p.commerce, html: p.html, title: p.title || F.hostOf(p.url), source: 'Sito web' };
+      } catch (e) { note = `Non sono riuscito ad aprire la pagina (${e.message}): ho controllato solo l'indirizzo.`; }
+    }
+    if (!ad) {
+      const ctx = F.inferContext(raw);
+      const [kind, channel] = sel === 'auto' ? [ctx.kind || (url ? 'web' : ''), ctx.channel || (url ? 'web' : '')] : sel.split(':');
+      ad = { text: raw, url, kind, channel, source: CH[channel]?.label || 'Controllo manuale', title: raw.split('\n')[0].slice(0, 70) };
+    }
+    for (let i = 0; i < steps.length; i++) await tick(i);
     const item = checkManual(ad);
-    $('#ck-out').innerHTML = analysisView(item, true);
+    $('#ck-out').innerHTML = `${note ? `<p class="notice warn" style="margin-bottom:14px">${ic('alert')}<span>${esc(note)}</span></p>` : ''}${splitResult(item)}`;
     afterResult(item);
   }
   function spokenSummary(item) {
@@ -600,7 +617,7 @@
     else if (sig('no_logo')) out.push(['warning', 'Logo UE / Ministero', 'Logo obbligatorio assente']);
     return out;
   }
-  function analysisView(item, compact = false) {
+  function safetyPane(item, compact = true) {
     const { r, ad } = item;
     const L = LV[r.level];
     const simple = st.settings.simple || me().simple;
@@ -608,21 +625,18 @@
     const explain = r.level === 'danger' ? 'Abbiamo bloccato questo contenuto. Non comprare e non inviare soldi.'
       : r.level === 'warning' ? (r.info ? 'Questa pagina parla di farmaci a rischio: non è un negozio, ma fai attenzione ai link.' : 'Ci sono alcuni elementi sospetti. Prima di comprare chiedi al tuo farmacista.')
         : r.pharma ? 'Il venditore e il prodotto risultano regolari secondo i dati ufficiali.' : 'Il contenuto non riguarda la vendita di farmaci.';
-    const cmp = PR.compare(ad, r);
     return `
       <div class="verdict ${r.level}">${simple || item.remote ? `<span class="vicon" aria-hidden="true">${ic(L.icon)}</span>` : gauge(r.score, r.level)}<div><span class="badge ${L.badge}">${ic(L.icon)} ${L.label}</span>
         <h2 style="margin-top:8px">${esc(r.verdict)}</h2><p style="margin-top:6px">${explain}</p>
         <div class="row wrap" style="margin-top:10px">${speakBtn(spokenSummary(item))}${r.kindLabel ? `<span class="badge b-info">${ic(KIND[r.kind]?.icon || 'info')} ${r.kindLabel}</span>` : ''}</div></div></div>
-      ${r.inspection?.products.length ? productBlock(r.inspection, item, true) : r.productSummary ? `<p class="notice">${ic('pill')}<span><b>Prodotto:</b> ${esc(r.productSummary)}</span></p>` : ''}
-      ${r.level === 'danger' ? eduBlock(item, true) : ''}
-      ${cmp ? priceBlock(cmp, item) : ''}
-      ${item.remote && !ad.text ? '' : `<div><h3 style="margin:${compact ? '18px' : '4px'} 0 10px">Cosa abbiamo controllato</h3>
-        <ul class="checks" ${compact ? 'style="grid-template-columns:1fr"' : ''}>${checksFor(r, ad).map(([t, h, s]) => `<li class="check"><span class="ci" style="color:${tone[t][0]};background:${tone[t][1]}">${ic(tone[t][2])}<span class="sr-only">${tone[t][3]}:</span></span><div><b>${h}</b><span>${esc(s)}</span></div></li>`).join('')}</ul></div>`}
-      ${(r.signals.length || r.positives.length) ? `<details class="why" ${simple ? '' : 'open'}><summary><h3>Perché questo risultato</h3></summary>
+      ${item.remote && !ad.text ? '' : `<div><h3 style="margin:18px 0 10px">Cosa abbiamo controllato</h3>
+        <ul class="checks" style="grid-template-columns:1fr">${checksFor(r, ad).filter(c => c[1] !== 'Prodotto').map(([t, h, s]) => `<li class="check"><span class="ci" style="color:${tone[t][0]};background:${tone[t][1]}">${ic(tone[t][2])}<span class="sr-only">${tone[t][3]}:</span></span><div><b>${h}</b><span>${esc(s)}</span></div></li>`).join('')}</ul></div>`}
+      ${(r.signals.length || r.positives.length) ? `<details class="why"><summary><h3>Tutti i motivi, con le fonti</h3></summary>
         ${r.signals.map(s => `<div class="signal"><b>${esc(s.label)}</b>${simple || !s.w ? '' : `<span class="w">+${s.w}</span>`}${s.detail ? `<span class="d">${esc(s.detail)}</span>` : ''}${s.source.url !== '#' ? `<span class="s">Fonte: <a href="${s.source.url}" target="_blank" rel="noopener">${s.source.label}<span class="sr-only"> (si apre in una nuova finestra)</span></a></span>` : ''}</div>`).join('')}
         ${r.positives.map(s => `<div class="signal"><b>${esc(s.label)}</b>${simple ? '' : `<span class="w pos">${s.w}</span>`}<span class="s tiny">Verifica su dati ufficiali</span></div>`).join('')}
       </details>` : ''}
-      ${compact && r.pharma ? `<div class="row wrap" style="margin-top:16px"><button class="btn sm" data-open="${item.id}">${ic('eye')} Dettaglio completo</button>${r.level === 'danger' ? `<button class="btn sm danger" data-block="${item.id}">${ic('shieldX')} Vedi la schermata di blocco</button>` : ''}</div>` : ''}`;
+      ${r.level === 'danger' ? eduBlock(item, true) : ''}
+      ${compact && r.pharma && r.level === 'danger' ? `<div class="row wrap" style="margin-top:16px"><button class="btn sm danger" data-block="${item.id}">${ic('shieldX')} Vedi la schermata di blocco</button></div>` : ''}`;
   }
 
   /* --------------------------------------------- sensibilizzazione sul blocco */
@@ -632,14 +646,20 @@
     const qid = 'q' + item.id;
     return `<section class="edu" aria-labelledby="edu-${item.id}">
       <h3 id="edu-${item.id}">${ic('alert')} ${esc(e.title)}</h3>
-      <ul class="risks">${e.risks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      <p class="tiny">Fonte: <a href="${e.source.url}" target="_blank" rel="noopener">${e.source.label}</a></p>
+      <ul class="risks">${e.risks.slice(0, compact ? 2 : 9).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
       ${e.audienceNote ? `<p class="small note">${esc(e.audienceNote)}</p>` : ''}
       ${compact ? '' : `<div class="fact"><b>${e.fact.n}</b><span>${esc(e.fact.t)}</span></div>`}
-      <details class="safe-steps"><summary>Come comprare farmaci in sicurezza</summary><ol>${e.steps.map(s => `<li><b>${esc(s.t)}</b> ${esc(s.d)}</li>`).join('')}</ol></details>
-      <fieldset class="quiz" id="${qid}"><legend>Mettiti alla prova: ${esc(e.quiz.q)}</legend>
-        ${e.quiz.o.map((o, i) => `<button class="qopt" data-quiz="${qid}" data-ok="${i === e.quiz.c}" data-explain="${esc(e.quiz.e)}">${esc(o)}</button>`).join('')}<p class="qres" aria-live="polite"></p></fieldset>
+      <details class="safe-steps"><summary>${compact ? 'Scopri di più e mettiti alla prova' : 'Come comprare farmaci in sicurezza'}</summary>
+        ${compact && e.risks.length > 2 ? `<ul class="risks">${e.risks.slice(2).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${compact ? '<h4 style="margin:10px 0 4px">Come comprare farmaci in sicurezza</h4>' : ''}<ol>${e.steps.map(s => `<li><b>${esc(s.t)}</b> ${esc(s.d)}</li>`).join('')}</ol>
+        ${compact ? quiz() : ''}</details>
+      ${compact ? '' : quiz()}
+      <p class="tiny">Fonte: <a href="${e.source.url}" target="_blank" rel="noopener">${e.source.label}</a></p>
     </section>`;
+    function quiz() {
+      return `<fieldset class="quiz" id="${qid}"><legend>Mettiti alla prova: ${esc(e.quiz.q)}</legend>
+        ${e.quiz.o.map((o, i) => `<button class="qopt" data-quiz="${qid}" data-ok="${i === e.quiz.c}" data-explain="${esc(e.quiz.e)}">${esc(o)}</button>`).join('')}<p class="qres" aria-live="polite"></p></fieldset>`;
+    }
   }
 
   /* -------------------------------------- alternative lecite e confronto prezzi */
@@ -728,51 +748,15 @@
   }
   async function waStatus() { if (st.dev && st.hub.ok) { try { st.wa = await hubFetch('/api/whatsapp/status'); } catch { /* offline */ } } }
 
-  /* ----------------------------------------------- verifica del prodotto */
-  V.product = () => `${topbar('Cosa stai comprando?', 'Fotografa la confezione, carica uno screenshot o scrivi il nome: ti diciamo se è un farmaco o un integratore, a cosa serve davvero e se l\'annuncio dice il vero')}
-    <div class="seg" role="tablist" aria-label="Come vuoi indicare il prodotto">
-      ${[['image', 'Foto o screenshot', 'image'], ['text', 'Nome o testo', 'text']].map(([k, l, i]) =>
-        `<button role="tab" id="ptab-${k}" aria-controls="panel-prod" aria-selected="${st.prodTab === k}" tabindex="${st.prodTab === k ? 0 : -1}" class="${st.prodTab === k ? 'on' : ''}" data-ptab="${k}">${ic(i)} ${l}</button>`).join('')}
-    </div>
-    <div class="grid g-2" style="align-items:start;margin-top:16px">
-      <div class="card stack" id="panel-prod" role="tabpanel" aria-labelledby="ptab-${st.prodTab}">${st.prodTab === 'image' ? `
-        <label class="drop" for="pr-file" id="drop">${ic('image', 'i big-ic')}<b>Fotografa la confezione o carica uno screenshot</b><span class="small muted">Etichetta, scatola, pagina del negozio o annuncio. Puoi anche trascinare o incollare (Ctrl+V)</span></label>
-        <input id="pr-file" class="sr-only" type="file" accept="image/*" capture="environment">
-        ${examples(`<div class="samples">${SH.PRODUCTS.map(s => `<button class="sample" data-prod="${s.id}"><canvas data-pthumb="${s.id}" width="120" height="167" aria-hidden="true"></canvas><span>${s.label}</span></button>`).join('')}</div>`)}` : `
-        <div><label class="lbl" for="pr-q">Nome del prodotto o testo dell'annuncio</label>
-          <textarea id="pr-q" rows="3" style="min-height:90px" placeholder="Es. «Tachipirina», «melatonina 5 mg integratore», o incolla la descrizione del prodotto"></textarea></div>
-        <div id="pr-sugg" class="row wrap" aria-live="polite"></div>
-        <button class="btn primary big" data-act="inspect">${ic('pill')} Verifica il prodotto</button>`}
-        <p class="tiny">La stessa verifica avviene in automatico su ogni prodotto nei siti, nelle inserzioni e nei messaggi che vedi.</p>
-      </div>
-      <section id="pr-out" class="card" aria-live="polite" aria-label="Risultato della verifica"><div class="empty">${ic('pill', 'i big-ic')}<p style="margin-top:10px">Qui vedrai cos'è davvero il prodotto,<br>a cosa serve e quali effetti collaterali può avere.</p></div></section>
-    </div>`;
-  function inspectText(text, title) {
-    OUT = '#pr-out';
-    const sample = FS_SAMPLES.find(x => x.text === text);
-    const item = checkManual(sample ? { ...sample } : { text, title: title || text.split('\n')[0].slice(0, 70), source: 'Verifica prodotto', channel: '', kind: '' });
-    $('#pr-out').innerHTML = productResult(item);
-    afterResult(item);
-  }
-  function productResult(item) {
-    const r = item.r, ins = r.inspection;
-    if (!ins || !ins.products.length) return `<div class="notice">${ic('info')}<div><b>Non abbiamo riconosciuto il prodotto</b><p class="small">Prova a scrivere il nome commerciale o il principio attivo, oppure fotografa il lato della confezione con la composizione.</p></div></div>`;
-    const L = LV[r.level];
-    const c = PR.compare(item.ad, r);
-    return `${productBlock(ins, item, false)}
-      <div class="verdict ${r.level}" style="margin-top:16px"><span class="vicon" aria-hidden="true">${ic(L.icon)}</span><div><span class="badge ${L.badge}">${ic(L.icon)} Sicurezza dell'acquisto: ${L.label.toLowerCase()}</span>
-        <p style="margin-top:6px">${r.level === 'danger' ? 'Non comprarlo: ' + esc(r.signals[0]?.label.toLowerCase() || 'vendita illegale') + '.' : ins.issues.length ? 'Il prodotto non è quello che l\'annuncio promette: non fidarti delle promesse e chiedi al farmacista.' : r.level === 'warning' ? 'Ci sono elementi sospetti: chiedi al farmacista prima di comprarlo.' : 'Non abbiamo trovato problemi.'}</p>
-        <div class="row wrap" style="margin-top:8px">${speakBtn(spokenProduct(ins))}<button class="btn sm" data-open="${item.id}">${ic('eye')} Analisi completa</button></div></div></div>
-      ${c ? priceBlock(c, item) : ''}${r.level === 'danger' ? eduBlock(item, true) : ''}`;
-  }
+  /* ----------------------------------------------- scheda del prodotto */
   function spokenProduct(ins) {
     const p = ins.products[0];
     return `${p.name}. ${p.typeLabel}. ${p.approvedFor.length ? 'Approvato per: ' + p.approvedFor.join('; ') + '.' : p.proven?.length ? 'Effetti dimostrati: ' + p.proven.join('; ') + '.' : p.notProven || ''} ${p.side.length ? 'Effetti collaterali: ' + p.side.join('; ') + '.' : ''} ${ins.issues.map(i => i.label + '. ' + i.detail).join(' ')}`;
   }
-  function productBlock(ins, item, compact) {
+  function productBlock(ins, item, compact, bare = false) {
     const ok = !ins.issues.length;
-    return `<section class="product ${ok ? 'ok' : 'ko'}" aria-labelledby="pb-${item.id}">
-      <h3 id="pb-${item.id}">${ic('pill')} Cosa stai comprando</h3>
+    return `<div class="product ${ok ? 'ok' : 'ko'} ${bare ? 'bare' : ''}">
+      ${bare ? '' : `<h3>${ic('pill')} Cosa stai comprando</h3>`}
       <div class="classif" role="group" aria-label="Classificazione">
         <span class="cl"><span class="tiny">Secondo l'annuncio</span><b>${esc(ins.declared ? ins.declaredLabel : 'non indicato')}</b></span><span class="arrow" aria-hidden="true">→</span>
         <span class="cl real"><span class="tiny">In realtà</span><b>${esc(ins.actualLabel)}</b></span>
@@ -792,7 +776,7 @@
         <p class="tiny">Fonte: <a href="${p.source.url}" target="_blank" rel="noopener">${esc(p.source.label)}</a>${p.kind === 'drug' ? ' · foglio illustrativo completo nella banca dati AIFA' : ''}</p>
       </details>`).join('')}
       <p class="tiny">${esc(ins.disclaimer)}</p>
-    </section>`;
+    </div>`;
   }
 
   function openDetail(id) {
@@ -800,13 +784,13 @@
     if (!item) return;
     const r = item.r, m = memberOf(item.member);
     const c = CH[item.ad.channel] || CH.web;
-    layer(`<div class="overlay" data-close><div class="drawer" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    layer(`<div class="overlay" data-close><div class="drawer wide" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
       <div class="dhead"><div class="row">${thumb(item)}<div><h2 id="dlg-t" class="h3">${esc(titleOf(item))}</h2><p class="tiny">${esc(item.ad.source || c.label)} · ${m ? esc(m.name) + ' · ' : ''}${esc(devLabel(item.device))} · ${hhmm(item.time)}</p></div></div>
         <button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
       <div class="dbody">
         ${item.ad.url ? `<p class="url">${esc(item.ad.url)}</p>` : ''}
         ${canSee(item) && item.ad.text ? `<details><summary class="small">Testo analizzato</summary><p class="small muted" style="margin-top:8px;white-space:pre-wrap">${esc(item.ad.text.slice(0, 1500))}</p></details>` : item.remote ? '<p class="tiny">Il testo è visibile solo alla persona interessata (privacy).</p>' : ''}
-        ${analysisView(item)}
+        ${splitResult(item)}
         <div class="row wrap">
           ${r.level === 'danger' ? `<button class="btn danger" data-block="${item.id}">${ic('eye')} Schermata di blocco</button>` : ''}
           ${r.pharma && r.level !== 'safe' ? `<a class="btn" href="mailto:qualita.prodotti@pec.aifa.gov.it?subject=${encodeURIComponent('Segnalazione di vendita illegale di medicinali')}&body=${encodeURIComponent(`Segnalo il seguente contenuto (${KIND[r.kind]?.one || ''}):\n\n${titleOf(item)}\n${item.ad.url || item.ad.source || ''}\n\n${canSee(item) ? (item.ad.text || '').slice(0, 1500) : ''}\n\nRilevato da FarmaScudo: ${r.signals.slice(0, 4).map(s => s.label).join('; ')}.`)}">${ic('send')} Segnala ad AIFA</a>` : ''}
@@ -945,7 +929,7 @@
   /* ---------------------------------------------------------------- impara */
   V.learn = () => {
     const rules = window.FSGame ? FSGame.rules() : [];
-    return `${topbar('Impara a riconoscere le truffe', 'Allenati con esempi simulati: alla fine saprai riconoscerle da solo')}
+    return `${topbar('Impara', 'Allenati con esempi simulati a riconoscere da solo le offerte pericolose')}
     <section class="learn-hero" aria-labelledby="lh-t">
       <div class="lh-ic" aria-hidden="true">🕵️</div>
       <div><h2 id="lh-t">Occhio alla truffa</h2>
@@ -955,6 +939,7 @@
     ${rules.length ? `<section class="card" style="margin-top:18px" aria-labelledby="rules-t"><h2 id="rules-t">🏅 Le tue Regole d'Oro del Buon Senso</h2>
       <ol class="gold-rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ol>
       <div class="row wrap">${speakBtn(rules.join(' '), 'Ascolta le regole')}</div></section>` : ''}
+    <div class="card flat tip" style="margin-top:18px"><div class="row wrap" style="gap:14px">${ic('call')}<div style="flex:1;min-width:220px"><b>Hai già comprato o preso un farmaco sospetto?</b><p class="small">Non usarlo e parlane con il medico o il farmacista. Puoi segnalarlo ad AIFA o ai Carabinieri NAS chiamando il 112.</p></div></div></div>
     <details class="card" style="margin-top:18px"><summary><h2 style="display:inline">Approfondisci: dati e rischi</h2></summary>
       <div class="grid g-3" style="margin-top:14px">${EDU.FACTS.map(f => `<div class="card flat stat"><p class="n" style="color:var(--danger)">${f.n}</p><p class="small">${esc(f.t)}</p><p class="tiny" style="margin-top:6px">Fonte: <a href="${EDU.SOURCES[f.src].url}" target="_blank" rel="noopener">${EDU.SOURCES[f.src].label}</a></p></div>`).join('')}</div>
       <h3 style="margin:18px 0 10px">Come comprare farmaci in sicurezza</h3>
@@ -962,15 +947,15 @@
       <h3 style="margin:18px 0 10px">I rischi, farmaco per farmaco</h3>
       <div class="grid g-2">${Object.values(EDU.TOPICS).map(t => `<details class="card flat topic"><summary><h3>${esc(t.title)}</h3></summary><ul class="risks">${t.risks.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>`).join('')}</div>
     </details>
-    <div class="card flat tip" style="margin-top:18px"><div class="row wrap" style="gap:14px">${ic('call')}<div style="flex:1;min-width:220px"><b>Hai già comprato o preso un farmaco sospetto?</b><p class="small">Non usarlo e parlane con il medico o il farmacista. Puoi segnalarlo ad AIFA o ai Carabinieri NAS chiamando il 112.</p></div></div></div>`;
+    <details class="card" style="margin-top:18px" aria-labelledby="src-t"><summary><h2 style="display:inline">Fonti e dati ufficiali</h2></summary>${sourcesSection()}</details>`;
   };
 
   /* --------------------------------------------------------------- fonti */
-  V.sources = () => {
+  function sourcesSection() {
     const meta = F.stats.meta, src = id => meta?.sources.find(s => s.id === id);
     const dataset = (i, t, s, by, use) => `<div class="card stack"><div class="row"><span class="badge b-brand">${ic(i)}</span><span class="tiny">${by}</span></div><div class="stat" style="padding:0"><p class="n">${s ? nf(s.records) : '—'}</p><p class="l" style="margin:0">${t}</p></div><p class="small muted">${use}</p>${s ? `<a class="tiny" href="${s.url}" target="_blank" rel="noopener">${ic('external')} File sorgente</a>` : ''}</div>`;
     const ref = (i, t, by, url, pts) => `<a class="card click" href="${url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:block"><span class="row" style="margin-bottom:10px"><span class="badge b-brand">${ic(i)} ${by}</span><span style="margin-left:auto;color:var(--ink-3)">${ic('external')}<span class="sr-only">(si apre in una nuova finestra)</span></span></span><span class="h3">${t}</span><ul class="small muted" style="margin:10px 0 0;padding-left:18px">${pts.map(p => `<li style="margin:4px 0">${p}</li>`).join('')}</ul></a>`;
-    return `${topbar('Fonti e dati ufficiali', 'Su cosa si basano i nostri controlli')}
+    return `<div class="section-title"><h2 id="src-t">Su cosa si basano i controlli</h2></div>
       <div class="grid g-3">
         ${dataset('building', 'Farmacie attive', src('farmacie'), 'Ministero della Salute – open data', 'Per verificare la Partita IVA di chi vende.')}
         ${dataset('building', 'Parafarmacie attive', src('parafarmacie'), 'Ministero della Salute – open data', 'Anche le parafarmacie possono vendere online farmaci senza ricetta.')}
@@ -986,7 +971,7 @@
         ${ref('shield', 'Contrasto al crimine farmaceutico', 'AIFA', 'https://www.aifa.gov.it/it/web/guest/contrasto-al-crimine-farmaceutico', ['Oltre il 60% dei sequestri riguarda farmaci per la disfunzione erettile.'])}
         ${ref('users', 'Progetto CAPSULE', 'AIFA – Transcrime', 'https://www.aifa.gov.it/-/farmaci-contraffatti-sei-annunci-online-illeciti-su-dieci-non-vengono-riconosciuti', ['Solo il 43% degli annunci illeciti viene riconosciuto dai consumatori.'])}
       </div>`;
-  };
+  }
 
   /* ---------------------------------------------------------- impostazioni */
   V.settings = () => {
@@ -1049,7 +1034,7 @@
   }
 
   V.more = () => `${topbar('Altro', 'Tutte le funzioni')}
-    <div class="stack">${visibleNav().filter(([id]) => !['home', 'scan', 'product', 'activity', 'group'].includes(id)).map(([id, l, i]) => `<button class="card click row" data-go="${id}" style="text-align:left;width:100%">${ic(i)} <b>${navLabel(l)}</b><span style="margin-left:auto" aria-hidden="true">→</span></button>`).join('')}</div>`;
+    <div class="stack">${visibleNav().filter(([id]) => !['home', 'scan', 'activity', 'group'].includes(id)).map(([id, l, i]) => `<button class="card click row" data-go="${id}" style="text-align:left;width:100%">${ic(i)} <b>${navLabel(l)}</b><span style="margin-left:auto" aria-hidden="true">→</span></button>`).join('')}</div>`;
 
   /* --------------------------------- protezione del browser sul telefono (proxy del centro) */
   function phoneGuide() {
@@ -1122,14 +1107,15 @@
   }
 
   /* ------------------------------------------------------- render & eventi */
-  const TITLES = { home: 'Scudo', scan: 'Controlla', product: 'Prodotto', whatsapp: 'Telegram', activity: 'Attività', group: 'Persone e dispositivi', learn: 'Impara', sources: 'Fonti', settings: 'Impostazioni', more: 'Altro' };
+  const TITLES = { home: 'Scudo', scan: 'Controlla', whatsapp: 'Telegram', activity: 'Attività', group: 'Persone e dispositivi', learn: 'Impara', settings: 'Impostazioni', more: 'Altro' };
   function render() {
+    st.route = ALIAS[st.route] || st.route;
     if (st.route === 'group' && !canWatch()) st.route = 'home';
     if (st.route === 'whatsapp' && !st.waLoaded) { st.waLoaded = true; waStatus().then(() => st.route === 'whatsapp' && render()); }
     renderNav();
     $('#main').innerHTML = (V[st.route] || V.home)();
     document.title = `${TITLES[st.route] || 'Scudo'} – FarmaScudo`;
-    if (st.route === 'scan' || st.route === 'product') drawThumbs();
+    if (st.route === 'scan') drawThumbs();
     st.feed.forEach(f => { f.fresh = false; });
   }
   function refresh() {
@@ -1148,7 +1134,7 @@
   }
   let lastToast = 0;
   function toast(item) {
-    if (['scan', 'product'].includes(st.route) || Date.now() - lastToast < 8000) return announce(`Bloccato: ${KIND[item.r.kind]?.one || 'contenuto'}`);
+    if (st.route === 'scan' || Date.now() - lastToast < 8000) return announce(`Bloccato: ${KIND[item.r.kind]?.one || 'contenuto'}`);
     lastToast = Date.now();
     const el = document.createElement('div');
     el.className = 'toast';
@@ -1178,23 +1164,23 @@
 
   async function readFile(file) {
     if (!file) return;
-    OUT = st.route === 'product' ? '#pr-out' : '#ck-out';
-    if (file.type.startsWith('video/')) {
-      OUT = '#ck-out'; st.scanTab = 'video'; if (st.route !== 'scan') go('scan'); else render();
+    OUT = '#ck-out';
+    const isVideo = file.type.startsWith('video/');
+    if (!isVideo && !file.type.startsWith('image/')) return announce('Formato non supportato: scegli un\'immagine o un video');
+    if (st.route !== 'scan') go('scan', false);
+    if (isVideo) {
       progressUI('Preparo il video…');
-      try { await scanVideo(await videoFrames(file), { caption: $('#ck-caption')?.value || '', label: 'Video' }); } catch { manualFallback(''); }
+      try { await scanVideo(await videoFrames(file), { label: 'Video' }); } catch { manualFallback(''); }
       return;
     }
-    if (!file.type.startsWith('image/')) return announce('Formato non supportato: scegli un\'immagine o un video');
-    if (OUT === '#ck-out' && st.route !== 'scan') { st.scanTab = 'image'; go('scan', false); }
     const img = new Image(); img.src = URL.createObjectURL(file);
     await once(img, 'load');
-    await scanImage(img, { label: OUT === '#pr-out' ? 'Foto del prodotto' : 'Screenshot' });
+    await scanImage(img, { label: 'Immagine' });
     URL.revokeObjectURL(img.src);
   }
 
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-prod],[data-ptab],[data-lookup],[data-go],[data-open],[data-block],[data-close],[data-act],[data-filter],[data-sample],[data-set],[data-theme-set],[data-motion],[data-hk],[data-tab],[data-shot],[data-vid],[data-quiz],[data-speak],[data-edit],[data-mode-set],[data-adv],[data-ob],[data-pair],[data-unpair],[data-copy],[data-copy-el],[data-ptype],[data-allow]');
+    const t = e.target.closest('[data-prod],[data-lookup],[data-go],[data-open],[data-block],[data-close],[data-act],[data-filter],[data-sample],[data-set],[data-theme-set],[data-motion],[data-shot],[data-vid],[data-quiz],[data-speak],[data-edit],[data-mode-set],[data-adv],[data-ob],[data-pair],[data-unpair],[data-copy],[data-copy-el],[data-ptype],[data-allow]');
     if (!t) return;
     const d = t.dataset;
     if ('close' in d) { if (t === e.target || t.closest('button,a')) layer(''); return; }
@@ -1202,14 +1188,11 @@
     if (d.open) { e.stopPropagation(); return openDetail(d.open); }
     if (d.block) return openBlock(d.block);
     if (d.filter) { st.filter = d.filter; return render(); }
-    if (d.hk) { st.homeKind = d.hk; $('[data-region="kinds"]').innerHTML = REGION.kinds(); $('[data-region="homefeed"]').innerHTML = REGION.homefeed(); $(`[data-hk="${d.hk}"]`).focus(); return; }
-    if (d.tab) { st.scanTab = d.tab; render(); $(`#tab-${d.tab}`).focus(); return; }
-    if (d.ptab) { st.prodTab = d.ptab; render(); $(`#ptab-${d.ptab}`).focus(); return; }
-    if (d.prod) { OUT = '#pr-out'; const s = SH.PRODUCTS.find(x => x.id === d.prod); return scanImage(SH.draw(s.spec, 2), { known: SH.shotText(s), label: 'Foto del prodotto' }); }
-    if (d.lookup) { $('#pr-q').value = d.lookup; $('#pr-sugg').innerHTML = ''; return inspectText(d.lookup + (d.pa ? ' ' + d.pa.toLowerCase() : ''), d.lookup); }
+    if (d.prod) { OUT = '#ck-out'; const s = SH.PRODUCTS.find(x => x.id === d.prod); return scanImage(SH.draw(s.spec, 2), { known: SH.shotText(s), label: 'Foto del prodotto' }); }
+    if (d.lookup) { $('#ck-text').value = d.lookup + (d.pa ? ' ' + d.pa.toLowerCase() : ''); $('#ck-sugg').innerHTML = ''; return runCheck(); }
     if (d.shot) { OUT = '#ck-out'; const s = SH.SHOTS.find(x => x.id === d.shot); return scanImage(SH.draw(s.spec, 2), { known: SH.shotText(s), label: s.label, kindHint: s.kind }); }
-    if (d.vid) { OUT = '#ck-out'; const v = SH.VIDEOS.find(x => x.id === d.vid); return scanVideo(v.frames.map((_, i) => SH.videoFrame(v, i, 1.5)), { known: SH.videoText(v), caption: $('#ck-caption')?.value || '', label: v.label }); }
-    if (d.sample) { const a = FS_SAMPLE(d.sample); st.lastSample = d.sample; $('#ck-text').value = a.text; $('#ck-url').value = a.url || ''; const opt = [...$('#ck-kind').options].find(o => o.value.startsWith(a.kind + ':')); if (opt) $('#ck-kind').value = opt.value; announce('Esempio inserito: premi Controlla adesso'); return; }
+    if (d.vid) { OUT = '#ck-out'; const v = SH.VIDEOS.find(x => x.id === d.vid); return scanVideo(v.frames.map((_, i) => SH.videoFrame(v, i, 1.5)), { known: SH.videoText(v), label: v.label }); }
+    if (d.sample) { $('#ck-text').value = FS_SAMPLE(d.sample).text; return runCheck(); }
     if (d.quiz) {
       const box = $('#' + d.quiz); if (box.dataset.done) return;
       box.dataset.done = 1;
@@ -1241,7 +1224,6 @@
     if (d.ob) return onboardAction(d.ob, t);
     switch (d.act) {
       case 'analyze': return runCheck();
-      case 'inspect': { const q = $('#pr-q').value.trim(); if (!q) { $('#pr-q').setAttribute('aria-invalid', 'true'); $('#pr-q').focus(); announce('Scrivi il nome del prodotto o il testo dell\'annuncio'); return; } return inspectText(q); }
       case 'manual': { const text = $('#ck-manual').value.trim(); if (text) finishMedia(text, { label: 'Screenshot', fromOcr: false, preview: '' }); return; }
       case 'reanalyze': { const preview = $(`${OUT} .shot-prev, ${OUT} .frames`)?.outerHTML || ''; finishMedia($('#ocr-text').value, { label: 'Screenshot', kindHint: d.kind, fromOcr: true, preview }); return; }
       case 'add-member': return editMember(null);
@@ -1297,7 +1279,7 @@
     if (e.target.id === 'wa-form') { e.preventDefault(); const t = $('#wa-text').value; $('#wa-text').value = ''; waSend(t); }
   });
   document.addEventListener('change', e => {
-    if (['ck-file', 'ck-video', 'pr-file'].includes(e.target.id)) return readFile(e.target.files[0]);
+    if (e.target.id === 'ck-file') { const f = e.target.files[0]; e.target.value = ''; return readFile(f); }
     if (e.target.id === 'wa-img' || e.target.id === 'wa-vid') { const f = e.target.files[0]; e.target.value = ''; return waMedia(f); }
     if (e.target.name === 'age' && e.target.form?.id === 'em-form' && $('#em-policy')) {
       const a = AGES[e.target.value];
@@ -1307,17 +1289,19 @@
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'fs') { st.settings.fs = +e.target.value; const p = Math.round(st.settings.fs / 17 * 100); $('#fs-v').textContent = p + '%'; e.target.setAttribute('aria-valuetext', p + ' per cento'); applySettings(); }
-    if (e.target.id === 'pr-q') {
-      const list = PRD.lookup(e.target.value, 6);
-      $('#pr-sugg').innerHTML = list.length ? `<p class="tiny">Nella banca dati AIFA:</p>${list.map(x => `<button class="chip" data-lookup="${esc(x.name)}" data-pa="${esc(x.pa)}">${ic('pill')} ${esc(x.name)} <span class="tiny">${esc(x.pa.toLowerCase())}</span></button>`).join('')}` : '';
+    if (e.target.id === 'ck-text') {
+      const v = e.target.value.trim();
+      const list = v.length >= 3 && v.length < 40 && !URL_RE.test(v) ? PRD.lookup(v, 6) : [];
+      $('#ck-sugg').innerHTML = list.length ? `<p class="tiny">Nella banca dati AIFA:</p>${list.map(x => `<button class="chip" data-lookup="${esc(x.name)}" data-pa="${esc(x.pa)}">${ic('pill')} ${esc(x.name)} <span class="tiny">${esc(x.pa.toLowerCase())}</span></button>`).join('')}` : '';
     }
     if (e.target.id === 't-block' || e.target.id === 't-warn') $(`#${e.target.id}-v`).textContent = e.target.value;
   });
   document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/') || x.type.startsWith('video/')); if (f) { e.preventDefault(); readFile(f); } });
-  document.addEventListener('dragover', e => { if (st.route === 'scan' || st.route === 'product') { e.preventDefault(); $('#drop')?.classList.add('over'); } });
+  document.addEventListener('dragover', e => { if (st.route === 'scan') { e.preventDefault(); $('#drop')?.classList.add('over'); } });
   document.addEventListener('dragleave', () => $('#drop')?.classList.remove('over'));
-  document.addEventListener('drop', e => { if (st.route !== 'scan' && st.route !== 'product') return; e.preventDefault(); $('#drop')?.classList.remove('over'); readFile(e.dataTransfer.files[0]); });
+  document.addEventListener('drop', e => { if (st.route !== 'scan') return; e.preventDefault(); $('#drop')?.classList.remove('over'); readFile(e.dataTransfer.files[0]); });
   document.addEventListener('keydown', e => {
+    if (e.target.id === 'ck-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runCheck(); return; }
     if (e.key === 'Escape' && $('#layer').innerHTML && !$('.onb')) layer('');
     if (e.key === 'Tab' && $('#layer').innerHTML) {
       const f = $$('#layer button:not([disabled]), #layer a[href], #layer input, #layer select, #layer textarea, #layer summary, #layer [tabindex="0"]').filter(x => x.offsetParent !== null);
@@ -1334,7 +1318,7 @@
 
   /* ------------------------------------------ centro di controllo (hub) */
   async function hubFetch(path, opts = {}) {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), opts.timeout || 6000);
     try {
       const r = await fetch(path, { ...opts, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(st.dev?.token ? { Authorization: 'Bearer ' + st.dev.token } : {}) } });
       const j = await r.json().catch(() => ({}));
@@ -1537,7 +1521,7 @@
       const meta = await (await c.match('/__fs_shared_meta'))?.json();
       await c.delete('/__fs_shared_file'); await c.delete('/__fs_shared_meta');
       if (file) { const blob = await file.blob(); return readFile(new File([blob], meta?.name || 'condiviso', { type: blob.type })); }
-      if (meta && (meta.text || meta.url)) { st.scanTab = 'text'; go('scan', false); $('#ck-text').value = [meta.title, meta.text].filter(Boolean).join('\n'); $('#ck-url').value = meta.url || ''; runCheck(); }
+      if (meta && (meta.text || meta.url)) { go('scan', false); $('#ck-text').value = [meta.title, meta.text, meta.url].filter(Boolean).join('\n'); runCheck(); }
     } catch { /* condivisione non disponibile */ }
   }
 

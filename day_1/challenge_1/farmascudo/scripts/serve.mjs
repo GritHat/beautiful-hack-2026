@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import * as PACK from './pack.mjs';
-import { startProxy, pacFile, analyzeSite } from './proxy.mjs';
+import { startProxy, pacFile, analyzeSite, fetchPage } from './proxy.mjs';
 import { createWhatsApp, waConfigured, ocrAvailable, ffmpegAvailable, WA } from './whatsapp.mjs';
 import { startTelegram, tgConfigured, TG } from './telegram.mjs';
 
@@ -291,6 +291,12 @@ async function api(req, res, url) {
     // --- da qui serve un dispositivo collegato
     const dev = auth(req, url);
     if (!dev) return json(res, 401, { error: 'Dispositivo non collegato' });
+
+    // Link incollato nell'app: il centro apre la pagina (i browser non possono leggere altri siti) e restituisce il testo
+    if (path === '/api/fetch-page' && req.method === 'POST') {
+      const b = await body(req);
+      try { return json(res, 200, await fetchPage(String(b.url || ''), 12000)); } catch (e) { return json(res, 502, { error: e.name === 'TimeoutError' ? 'il sito non risponde' : e.message }); }
+    }
 
     // Canale WhatsApp: attivazione dal telefono collegato, stato, anteprima (anche senza credenziali Meta)
     if (path === '/api/whatsapp/link' && req.method === 'POST') return json(res, 200, { configured: waConfigured(), telegram: tgConfigured(), ...whatsapp.linkFor(dev) });

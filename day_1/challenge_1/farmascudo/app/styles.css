@@ -728,3 +728,39 @@ body.g-open > :not(.g-root) { display: none !important; }
 .wa-av { background: #fff; color: #2aabee; }
 .wa-msgs { background: #dfe9f1; }
 .wa-msg.me { background: #e1fec6; }
+
+/* ---------- Controlla: input unico + risultato diviso ---------- */
+.check-in { margin-bottom: 18px; }
+.check-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 18px; align-items: stretch; margin-bottom: 12px; }
+.check-grid .drop { justify-content: center; }
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.pane-t { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; margin-bottom: 14px; }
+.pane-t svg { color: var(--brand); width: 24px; height: 24px; flex: none; }
+.empty-pane { border-style: dashed; box-shadow: none; }
+.product.bare { margin-top: 0; padding: 0; border: 0; background: none; }
+.src-strip { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+.src-strip .shot-prev { margin: 0; max-width: 110px; max-height: 130px; object-fit: cover; }
+.src-strip .frames { margin: 0; width: 220px; flex: none; }
+.src-strip details.ocr { flex: 1; min-width: 0; margin: 0; }
+.drawer.wide { width: min(1120px, 100%); }
+.stat-list { list-style: none; margin: 0; padding: 0; }
+.stat-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.stat-list li:last-child { border-bottom: 0; }
+.stat-list .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.stat-list span:nth-child(2) { flex: 1; color: var(--ink-2); }
+.stat-list b { font-family: "Lexend", sans-serif; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 960px) {
+  .check-grid, .split { grid-template-columns: 1fr; }
+  .src-strip { flex-direction: column; }
+  .src-strip .frames { width: 100%; }
+}
+
+.pane .checks { padding: 0; margin: 0; }
+.pane .edu { margin-top: 16px; }
+.pane .verdict { gap: 14px; padding: 16px; }
+.pane .verdict h2 { font-size: 1.3rem; }
+.layer-card .badge, .layer-card .btn { align-self: start; }
+.onb { grid-template-columns: minmax(0, 1fr); }
+.onb .box { min-width: 0; justify-self: center; overflow-wrap: anywhere; }
+.onb .box > .row { justify-content: center; }
+@media (max-width: 480px) { .onb h1 { font-size: 1.9rem; } .onb { padding: 16px; } }

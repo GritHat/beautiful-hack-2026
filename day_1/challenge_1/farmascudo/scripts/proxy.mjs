@@ -12,16 +12,25 @@ import { connect } from 'node:net';
 const PHARMA_HOST = /(farmac|pharm|pill|drug|meds?\b|\brx|rx[a-z]|viagra|cialis|kamagra|levitra|modafinil|tramadol|xanax|ozempic|semaglut|mounjaro|dimagr|slim|diet|integrator|supplement|sildenafil|tadalafil|steroid|anabol|testoster|sonnifer|ricetta)/i;
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|.*\.local$)/i;
 
-/** Scarica una pagina e la analizza come farebbe l'estensione (negozio o pagina informativa, logo, P.IVA). */
-export async function analyzeSite(url, REPORT, policy = {}) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) FarmaScudo/1.1', 'Accept-Language': 'it-IT,it;q=0.9' } });
+/** Scarica una pagina pubblica e ne estrae testo, segnali di negozio e link al Ministero (come l'estensione). */
+export async function fetchPage(url, timeout = 6000) {
+  const u = new URL(url);
+  if (!/^https?:$/.test(u.protocol) || PRIVATE.test(u.hostname)) throw new Error('indirizzo non consentito');
+  const r = await fetch(u, { signal: AbortSignal.timeout(timeout), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) FarmaScudo/1.1', 'Accept-Language': 'it-IT,it;q=0.9' } });
+  if (PRIVATE.test(new URL(r.url || url).hostname)) throw new Error('indirizzo non consentito');
   const html = (await r.text()).slice(0, 800000);
-  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
   const commerce = /aggiungi al carrello|add to cart|acquista ora|buy now|checkout|carrello|"@type"\s*:\s*"(Product|Offer)"/i.test(html) || (text.match(/(€|\$|EUR|USD)\s?\d+([.,]\d{2})?|\d+([.,]\d{2})?\s?(€|EUR)/g) || []).length >= 3;
   const links = (html.match(/href="[^"]*salute\.gov\.it[^"]*"/gi) || []).join(' ');
   const body = text.length > 20000 ? text.slice(0, 15000) + ' ' + text.slice(-5000) : text;
-  const host = new URL(r.url || url).hostname;
-  return REPORT.build({ key: 'page', title: host, text: body, url: r.url || url, kind: 'web', commerce, html: links }, policy);
+  const title = (html.match(/<title[^>]*>([^<]{1,120})/i) || [])[1]?.trim() || new URL(r.url || url).hostname;
+  return { url: r.url || url, title, text: body, commerce, html: links };
+}
+
+/** Scarica una pagina e la analizza come farebbe l'estensione (negozio o pagina informativa, logo, P.IVA). */
+export async function analyzeSite(url, REPORT, policy = {}) {
+  const p = await fetchPage(url);
+  return REPORT.build({ key: 'page', title: new URL(p.url).hostname, text: p.text, url: p.url, kind: 'web', commerce: p.commerce, html: p.html }, policy);
 }
 
 export function pacFile(proxyHost, proxyPort, hubHost) {
