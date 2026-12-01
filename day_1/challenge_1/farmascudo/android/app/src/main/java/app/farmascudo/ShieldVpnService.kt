@@ -63,11 +63,13 @@ class ShieldVpnService : VpnService() {
     }
     private lateinit var prefs: Prefs
     @Volatile private var upstream: List<InetAddress> = emptyList()
-    private var block: Set<String> = emptySet()
-    private var allow: Set<String> = emptySet()
-    private var pharma = Regex("(farmac|pharm|pill|drug|viagra|cialis|kamagra|sildenafil|tadalafil|modafinil|ozempic|semaglut|steroid|anabol|dimagr)", RegexOption.IGNORE_CASE)
+    // scritte dal thread delle regole, lette dai thread delle richieste
+    @Volatile private var block: Set<String> = emptySet()
+    @Volatile private var allow: Set<String> = emptySet()
+    @Volatile private var pharma = Regex("(farmac|pharm|pill|drug|viagra|cialis|kamagra|sildenafil|tadalafil|modafinil|ozempic|semaglut|steroid|anabol|dimagr)", RegexOption.IGNORE_CASE)
     val decisions = ConcurrentHashMap<String, Pair<Boolean, Long>>()
     private val notified = ConcurrentHashMap<String, Long>()
+    private val checking = ConcurrentHashMap.newKeySet<String>()
     @Volatile var lastRules = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -123,14 +125,28 @@ class ShieldVpnService : VpnService() {
                 DatagramSocket().use { s ->
                     protect(s); upstreamNet?.let { n -> runCatching { n.bindSocket(s) } }; s.soTimeout = 1500
                     s.send(DatagramPacket(dns, dns.size, server, 53))
-                    val r = ByteArray(4096); val p = DatagramPacket(r, r.size)
+                    val r = ByteArray(65535); val p = DatagramPacket(r, r.size)
                     s.receive(p)
-                    return r.copyOf(p.length)
+                    val reply = r.copyOf(p.length)
+                    // Risposta troncata (TC): il telefono riproverebbe via TCP, che questa VPN non porta.
+                    // La chiediamo noi via TCP e la restituiamo intera; se non riesce, passa quella troncata così com'è.
+                    return if (Dns.truncated(reply)) forwardTcp(dns, server) ?: reply else reply
                 }
             } catch (e: Exception) { /* prova il server successivo */ }
         }
         return null
     }
+
+    private fun forwardTcp(dns: ByteArray, server: InetAddress): ByteArray? = runCatching {
+        java.net.Socket().use { s ->
+            protect(s); upstreamNet?.let { n -> runCatching { n.bindSocket(s) } }; s.soTimeout = 2500
+            s.connect(java.net.InetSocketAddress(server, 53), 2500)
+            val o = s.getOutputStream(); o.write(byteArrayOf((dns.size ushr 8).toByte(), dns.size.toByte())); o.write(dns); o.flush()
+            val inp = java.io.DataInputStream(s.getInputStream())
+            val len = inp.readUnsignedShort()
+            ByteArray(len).also { inp.readFully(it) }
+        }
+    }.getOrNull()?.takeIf { it.size in 12..(65535 - 28) && it[0] == dns[0] && it[1] == dns[1] }
 
     private fun matches(host: String, list: Set<String>) = list.any { host == it || host.endsWith(".$it") }
 
@@ -146,13 +162,23 @@ class ShieldVpnService : VpnService() {
         // Nome da farmacia: decide il centro di controllo, che apre la pagina e la analizza.
         // Risposta entro 3 s (il telefono non deve sembrare bloccato); il risultato tardivo resta in memoria per le volte dopo.
         if (prefs.deviceHub().isBlank() || System.currentTimeMillis() < hubDownUntil) return false
+        if (!checking.add(host)) return false // controllo già in corso per questo sito
         val f = hubPool.submit<Boolean> {
-            val r = Hub.call(prefs.deviceHub(), "/api/site-check", prefs.token(), JSONObject().put("host", host).toString(), 8000)
-            if (r == null) hubDownUntil = System.currentTimeMillis() + 60_000
-            val blk = r?.optBoolean("block") == true
-            decisions[host] = blk to System.currentTimeMillis() + (if (r == null) 2 else 30) * 60_000
-            if (blk) blockedNotice(host, r?.optJSONArray("reasons"))
-            blk
+            try {
+                // Collegamento breve (centro spento = guasto), attesa lunga: il centro apre la pagina del sito (fino a 10 s)
+                val r = try { Hub.callOrThrow(prefs.deviceHub(), "/api/site-check", prefs.token(), JSONObject().put("host", host).toString(), 2500, 20_000) }
+                catch (e: Hub.Slow) {
+                    // Solo questo sito è lento: il centro finisce il controllo e lo ricorda, quindi si richiede presto
+                    decisions[host] = false to System.currentTimeMillis() + 30_000; return@submit false
+                } catch (e: Exception) {
+                    hubDownUntil = System.currentTimeMillis() + 60_000
+                    decisions[host] = false to System.currentTimeMillis() + 2 * 60_000; return@submit false
+                }
+                val blk = r?.optBoolean("block") == true
+                decisions[host] = blk to System.currentTimeMillis() + (if (r == null) 2 else 30) * 60_000
+                if (blk) blockedNotice(host, r?.optJSONArray("reasons"))
+                blk
+            } finally { checking.remove(host) }
         }
         return try { f.get(3000, TimeUnit.MILLISECONDS) } catch (e: Exception) { false }
     }
@@ -180,7 +206,10 @@ class ShieldVpnService : VpnService() {
     fun refreshRules() {
         if (System.currentTimeMillis() - lastRules < 60_000 && block.isNotEmpty()) return
         val r = Hub.call(prefs.deviceHub(), "/api/site-rules", prefs.token()) ?: return
+        val oldBlock = block; val oldAllow = allow
         prefs.rules = r.toString(); loadRules(r.toString()); lastRules = System.currentTimeMillis()
+        // Siti tolti dalla lista nera o aggiunti ai consentiti: dimentica subito il blocco ricordato
+        if (oldBlock != block || oldAllow != allow) decisions.entries.removeIf { it.value.first && !matches(it.key, block) }
     }
 
     /** Con il "DNS privato" impostato su un fornitore, Android scavalca la VPN: lo diciamo chiaramente. */

@@ -9,6 +9,14 @@ const F = self.FarmaScudo, REPORT = self.FarmaScudoReport;
 const AGENT = 'http://127.0.0.1:7878';
 
 let policy = { policy: 'standard', unlock: 'self', simple: false };
+// Prove di vendita illegale (le stesse del centro di controllo): solo con queste un intero sito entra in lista nera
+const SITE_EVIDENCE = F.SITE_EVIDENCE || new Set(['blocklist', 'no_prescription', 'rx_online', 'unauthorized', 'payment', 'anonymous_ship', 'chat_only', 'piva_invalid', 'domain', 'doping', 'private_seller']);
+const BUILTIN = new Set((self.FS_BLOCKLIST || []).map(d => String(d.domain || d).toLowerCase().replace(/^www\./, '')));
+const matchHost = (h, d) => h === d || h.endsWith('.' + d);
+// Grandi piattaforme e siti istituzionali: mai imparati in lista nera (come nel centro di controllo), anche con un motore meno recente
+const NEVER_LEARN = /(^|\.)(facebook|instagram|tiktok|youtube|whatsapp|telegram|google|bing|duckduckgo|wikipedia|amazon|ebay|subito|vinted|x|twitter|threads|reddit|salute\.gov|aifa\.gov|gov)\.\w+$/;
+const canLearn = h => F.learnable(h) && !NEVER_LEARN.test(h);
+let applied = new Set(); // siti aggiunti dalle liste (imparati, servizio di sistema, gruppo) all'ultimo aggiornamento
 const get = keys => chrome.storage.local.get(keys);
 const set = obj => chrome.storage.local.set(obj);
 
@@ -19,18 +27,23 @@ function syncBlockRules() { ruleChain = ruleChain.then(syncBlockRulesNow, syncBl
 async function syncBlockRulesNow() {
   let { learned = [], agentList = [] } = await get(['learned', 'agentList']);
   // Pulizia: motori di ricerca, social e grandi piattaforme non devono mai restare in lista nera
-  const bad = [...learned, ...agentList].filter(h => !F.learnable(h));
-  if (bad.length) { learned = learned.filter(F.learnable); agentList = agentList.filter(F.learnable); F.removeFromBlocklist(bad); await set({ learned, agentList }); }
+  const bad = [...learned, ...agentList].filter(h => !canLearn(h));
+  if (bad.length) { learned = learned.filter(canLearn); agentList = agentList.filter(canLearn); F.removeFromBlocklist(bad); await set({ learned, agentList }); }
   const { allowed = [] } = await chrome.storage.session.get('allowed');
-  F.addToBlocklist([...learned, ...agentList]);
+  // Siti tolti dal gruppo, dal servizio di sistema o dalla persona: via anche da qui (mai la lista verificata di partenza)
+  const norm = d => String(d || '').toLowerCase().replace(/^www\./, '');
+  const next = new Set([...learned, ...agentList, ...(policy.block || [])].map(norm).filter(Boolean));
+  F.removeFromBlocklist([...applied].filter(d => !next.has(d) && !BUILTIN.has(d)));
+  applied = next;
+  F.addToBlocklist([...next]);
   const groupAllow = policy.allow || [];
-  F.addToBlocklist(policy.block || []);
-  const domains = F.blocklist.filter(d => F.learnable(d) && !allowed.includes(d) && !groupAllow.some(a => d === a || d.endsWith('.' + a)));
+  const domains = F.blocklist.filter(d => F.learnable(d) && !allowed.includes(d) && !groupAllow.some(a => matchHost(d, a)));
   const old = await chrome.declarativeNetRequest.getDynamicRules();
+  // La pagina di blocco riceve l'indirizzo richiesto (dopo il #): mostra il sito e permette di sbloccarlo
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: old.map(r => r.id),
-    addRules: domains.length ? [{ id: 1, priority: 2, action: { type: 'redirect', redirect: { extensionPath: '/blocked.html' } },
-      condition: { requestDomains: domains, resourceTypes: ['main_frame'] } }] : [],
+    addRules: domains.length ? [{ id: 1, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: chrome.runtime.getURL('/blocked.html') + '#\\0' } },
+      condition: { regexFilter: '^https?://.*', requestDomains: domains, resourceTypes: ['main_frame'] } }] : [],
   });
 }
 
@@ -78,9 +91,10 @@ async function record(results, page) {
     if (r.level !== 'safe' && r.pharma) recent.unshift({ title: r.title || page.host, host: page.host, level: r.level, score: r.score, kind: r.kindLabel, time: Date.now() });
   }
   // Un negozio online bloccato per contenuto: la prossima volta non viene nemmeno caricato
-  // Solo la pagina principale (mai iframe di pubblicità, commenti, webmail) e solo un negozio web
-  const pageBlock = page.top && results.find(r => r.key === 'page' && r.kind === 'web' && r.level === 'danger');
-  if (pageBlock && F.learnable(page.host) && !learned.includes(page.host)) { learned.push(page.host); await set({ learned }); syncBlockRules(); }
+  // Solo la pagina principale (mai iframe di pubblicità, commenti, webmail), solo un negozio web
+  // e solo con prove di vendita illegale, come nel centro di controllo (un indizio debole avvisa, non blocca il sito per sempre)
+  const pageBlock = page.top && results.find(r => r.key === 'page' && r.kind === 'web' && r.level === 'danger' && r.siteEvidence);
+  if (pageBlock && canLearn(page.host) && !learned.includes(page.host)) { learned.push(page.host); await set({ learned }); syncBlockRules(); }
   await set({ stats, recent: recent.slice(0, 20) });
   chrome.action.setBadgeText({ text: stats.blocked ? String(stats.blocked) : '' });
   chrome.action.setBadgeBackgroundColor({ color: '#b42727' });
@@ -111,7 +125,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const { allowed = [] } = await chrome.storage.session.get('allowed');
       const results = msg.items.map(it => {
         const url = it.url ? (/^https?:/.test(it.url) ? it.url : 'https://' + it.url) : msg.page.url;
-        const r = REPORT.build({ key: it.key, text: it.text, title: it.title, url, channel: it.channel || msg.page.channel, kind: it.kind, commerce: it.commerce, html: msg.page.links }, policy);
+        const ad = { key: it.key, text: it.text, title: it.title, url, channel: it.channel || msg.page.channel, kind: it.kind, commerce: it.commerce, html: msg.page.links };
+        let r = REPORT.build(ad, policy);
+        // Singoli post e annunci su social e marketplace: valutati come contenuto (come app e bot), non limitati a un avviso.
+        // Solo la pagina intera di una piattaforma non si blocca mai.
+        if (it.key !== 'page' && r.level === 'warning' && F.isPlatform(F.hostOf(url))) {
+          const p = REPORT.build({ ...ad, partial: true }, policy);
+          if (p.level === 'danger') r = p;
+        }
+        // Prove "forti" per imparare il sito intero: stessa regola del centro di controllo (livello standard)
+        if (it.key === 'page' && r.level === 'danger') {
+          const raw = F.analyze(ad, { policy: 'standard' });
+          r.siteEvidence = raw.level === 'danger' && raw.signals.some(s => SITE_EVIDENCE.has(s.id));
+        }
         const groupOk = (policy.allow || []).some(a => host === a || host.endsWith('.' + a));
         if ((allowed.includes(host) || groupOk) && it.key === 'page') { r.level = 'safe'; r.allowed = true; }
         // Pagine di motori di ricerca, social e marketplace: nessun esito sulla pagina intera (si valutano i singoli contenuti)
@@ -126,11 +152,43 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'unlock') {
     (async () => {
       if ((policy.unlock || 'self') !== 'self') return reply({ ok: false });
+      const h = String(msg.host || '').toLowerCase().replace(/^www\./, '');
+      if (!h) return reply({ ok: false });
       const { allowed = [] } = await chrome.storage.session.get('allowed');
-      if (!allowed.includes(msg.host)) allowed.push(msg.host);
+      // Anche la voce della lista che copre il sito (es. negozio.it per shop.negozio.it): vale fino alla chiusura del browser
+      for (const d of [h, ...F.blocklist.filter(d => matchHost(h, d))]) if (!allowed.includes(d)) allowed.push(d);
       await chrome.storage.session.set({ allowed });
       await syncBlockRules();
       reply({ ok: true });
+    })();
+    return true;
+  }
+  // Pagina di blocco: perché il sito è bloccato e cosa si può fare
+  if (msg.type === 'blocked-info') {
+    (async () => {
+      const h = String(msg.host || '').toLowerCase().replace(/^www\./, '');
+      const { learned = [], agentList = [], agent = null } = await get(['learned', 'agentList', 'agent']);
+      const listed = !!h && F.blocklist.some(d => matchHost(h, d));
+      const group = (policy.block || []).some(d => matchHost(h, d));
+      const mine = learned.some(d => matchHost(h, d)) || (agent?.mode !== 'gestita' && agentList.some(d => matchHost(h, d)));
+      const builtin = [...BUILTIN].some(d => matchHost(h, d));
+      reply({ host: h, listed, unlock: policy.unlock || 'self', canRemove: listed && mine && !group && !builtin && (policy.unlock || 'self') === 'self' });
+    })();
+    return true;
+  }
+  // Sito imparato per errore: la persona lo toglie dalla lista nera (solo se le regole lo permettono)
+  if (msg.type === 'unlearn') {
+    (async () => {
+      if ((policy.unlock || 'self') !== 'self') return reply({ ok: false });
+      const h = String(msg.host || '').toLowerCase().replace(/^www\./, '');
+      let { learned = [] } = await get('learned');
+      const drop = learned.filter(d => matchHost(h, d));
+      learned = learned.filter(d => !drop.includes(d));
+      await set({ learned });
+      // Anche il servizio di sistema (se lo ha imparato lui) e poi le regole aggiornate
+      await Promise.all([h, ...drop].map(host => fetch(AGENT + '/unlearn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host }), signal: AbortSignal.timeout(3000) }).catch(() => {})));
+      await syncAgent();
+      reply({ ok: true, stillBlocked: F.blocklist.some(d => matchHost(h, d)) });
     })();
     return true;
   }

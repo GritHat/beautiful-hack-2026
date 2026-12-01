@@ -31,6 +31,9 @@ const require = createRequire(import.meta.url);
 for (const f of ['data/data.js', 'data/blocklist.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/report.js']) require(join(ROOT, f));
 const F = globalThis.FarmaScudo, REPORT = globalThis.FarmaScudoReport;
 const VERSION = '1.1.0';
+// Grandi piattaforme e siti istituzionali: mai imparati in lista nera (come nel centro di controllo), anche con un motore meno recente
+const NEVER_LEARN = /(^|\.)(facebook|instagram|tiktok|youtube|whatsapp|telegram|google|bing|duckduckgo|wikipedia|amazon|ebay|subito|vinted|x|twitter|threads|reddit|salute\.gov|aifa\.gov|gov)\.\w+$/;
+const canLearn = h => F.learnable(h) && !NEVER_LEARN.test(h);
 
 /* ------------------------------------------------------------------ opzioni */
 const argv = process.argv.slice(2);
@@ -49,13 +52,15 @@ if (argv.includes('--unpair')) Object.assign(conf, { hub: '', id: '', token: '',
 if (opt('hub')) conf.hub = String(opt('hub')).replace(/\/$/, '');
 if (opt('name')) conf.name = String(opt('name')).replace(/_/g, ' ');
 conf.name ||= hostname();
-conf.blocklist = conf.blocklist.filter(h => F.learnable(h));
+conf.blocklist = conf.blocklist.filter(canLearn);
 F.addToBlocklist(conf.blocklist);
 const saveConf = async () => { await mkdir(CONF_DIR, { recursive: true }); await writeFile(CONF_FILE, JSON.stringify(conf, null, 2), { mode: 0o600 }); };
 
 const log = (...a) => console.log(new Date().toLocaleTimeString('it-IT'), ...a);
 
 /* ---------------------------------------------------------------- analisi */
+// Prove di vendita illegale (le stesse del centro di controllo): solo con queste un intero sito entra in lista nera
+const SITE_EVIDENCE = F.SITE_EVIDENCE || new Set(['blocklist', 'no_prescription', 'rx_online', 'unauthorized', 'payment', 'anonymous_ship', 'chat_only', 'piva_invalid', 'domain', 'doping', 'private_seller']);
 const allowed = host => (conf.policy.allow || []).some(d => host === d || host.endsWith('.' + d));
 const analyze = ad => {
   const r = REPORT.build(ad, { policy: conf.policy.policy, simple: conf.policy.simple, audience: conf.policy.age });
@@ -76,10 +81,15 @@ async function handle(ad, origin) {
     else if (res.product && !res.product.consistent) notify('FarmaScudo: prodotto non conforme', res.product.issues[0]);
     else if (res.level === 'warning') notify('FarmaScudo: attenzione', `${res.reasons.slice(0, 2).join('. ')}. Chiedi al farmacista prima di comprare.`);
   }
-  // Un negozio online bloccato per contenuto entra subito nella lista nera di questo dispositivo.
-  // Solo dall'analisi della pagina intera (estensione): mai da screenshot, foto o pezzi di pagina.
+  // Un negozio online bloccato per contenuto entra nella lista nera di questo dispositivo.
+  // Solo dall'analisi della pagina intera (estensione): mai da screenshot, foto o pezzi di pagina, mai grandi piattaforme
+  // (F.learnable), e solo con prove di vendita illegale come nel centro di controllo. Se il computer è collegato
+  // a un centro di controllo decide il centro (riapre il sito e lo distribuisce a tutti i dispositivi).
   const host = F.hostOf(ad.url || '');
-  if (ad.page === true && !ad.partial && res.level === 'danger' && ad.kind === 'web' && F.learnable(host) && host !== hubHost() && !conf.blocklist.includes(host)) { conf.blocklist.push(host); F.addToBlocklist([host]); syncHosts(); }
+  if (!(conf.hub && conf.token) && origin !== 'screenshot' && ad.page === true && !ad.partial && res.level === 'danger' && ad.kind === 'web' && canLearn(host) && !allowed(host) && host !== hubHost() && !conf.blocklist.includes(host)) {
+    const raw = F.analyze(ad, { policy: 'standard' });
+    if (raw.level === 'danger' && raw.signals.some(s => SITE_EVIDENCE.has(s.id))) { conf.blocklist.push(host); F.addToBlocklist([host]); log(`Aggiunto alla lista nera: ${host}`); syncHosts(); }
+  }
   if (conf.hub && conf.token && res.pharma && (res.level !== 'safe' || (res.product && !res.product.consistent))) {
     hub('/api/events', { ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: ad.kind, source: ad.source || origin, page: ad.page === true && !ad.partial },
       result: { level: res.level, score: res.score, kind: res.kind, verdict: res.verdict, reasons: res.reasons, product: res.product ? `${res.product.actual}${res.product.consistent ? '' : ': ' + res.product.issues[0]}` : '' } }).catch(() => {});
@@ -181,7 +191,7 @@ async function inspectFile(file) {
   else return;
   if (!text.trim()) return;
   const ctx = F.inferContext(text);
-  await handle({ text, title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || basename(file), url: ctx.url, channel: ctx.channel, kind: ctx.kind || 'message', source: 'Screenshot ' + basename(file) }, 'screenshot');
+  await handle({ text, title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || basename(file), url: ctx.url, channel: ctx.channel, kind: ctx.kind || 'message', partial: true, source: 'Screenshot ' + basename(file) }, 'screenshot');
 }
 function watchDir(dir) {
   if (!dir || !existsSync(dir)) return log('Cartella degli screenshot non trovata: usa --watch <cartella> per controllarli in automatico.');
@@ -222,14 +232,37 @@ function api() {
     if (u.pathname === '/pair' && req.method === 'POST') {
       if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });
       let b = ''; for await (const c of req) { b += c; if (b.length > 4096) return json(413, {}); }
-      try {
-        const { hub: h, code } = JSON.parse(b);
-        if (h) conf.hub = String(h).replace(/\/$/, '');
-        conf.token = ''; conf.id = '';
-        const ok = await register(String(code || '').replace(/\D/g, ''));
-        await saveConf();
-        return json(ok ? 200 : 400, { ok: !!ok, mode: conf.token ? 'gestita' : 'autonoma' });
-      } catch { return json(400, { error: 'richiesta non valida' }); }
+      let h, c;
+      try { const j = JSON.parse(b); h = j.hub; c = String(j.code || '').replace(/\D/g, ''); } catch { return json(400, { error: 'richiesta non valida' }); }
+      const mode = () => (conf.token ? 'gestita' : 'autonoma');
+      // Prima si controlla tutto: un codice sbagliato o un indirizzo non valido non scollega il computer
+      if (!c) return json(400, { ok: false, error: 'codice mancante', mode: mode() });
+      let nh = conf.hub;
+      if (h) { try { const x = new URL(String(h)); if (!/^https?:$/.test(x.protocol)) throw 0; nh = x.origin + x.pathname.replace(/\/+$/, ''); } catch { return json(400, { ok: false, error: 'indirizzo non valido', mode: mode() }); } }
+      if (!nh) return json(400, { ok: false, error: 'indirizzo del centro di controllo mancante', mode: mode() });
+      const prev = { hub: conf.hub, token: conf.token, id: conf.id };
+      conf.hub = nh; conf.token = ''; conf.id = '';
+      const ok = await register(c);
+      if (!ok) { Object.assign(conf, prev); log(prev.token ? `Collegamento non riuscito: resto collegato a ${prev.hub}` : 'Collegamento non riuscito: resto in modalità autonoma'); }
+      await saveConf();
+      return json(ok ? 200 : 400, { ok: !!ok, mode: mode() });
+    }
+    // Sito bloccato per errore (dall'estensione): si toglie dalla lista imparata, solo in modalità autonoma
+    // e se le regole permettono di sbloccare. Collegato a un centro di controllo: decide chi amministra.
+    if (u.pathname === '/unlearn' && req.method === 'POST') {
+      if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });
+      let b = ''; for await (const c of req) { b += c; if (b.length > 4096) return json(413, {}); }
+      let host;
+      try { host = String(JSON.parse(b).host || '').toLowerCase().replace(/^www\./, ''); } catch { return json(400, { error: 'richiesta non valida' }); }
+      if (conf.token || (conf.policy.unlock || 'self') !== 'self') return json(403, { ok: false, error: 'Solo chi amministra la protezione può togliere un sito dalla lista nera' });
+      const drop = conf.blocklist.filter(d => d === host || host.endsWith('.' + d));
+      if (!drop.length) return json(200, { ok: true, removed: [] });
+      const builtin = new Set((globalThis.FS_BLOCKLIST || []).map(d => String(d.domain || d).toLowerCase()));
+      conf.blocklist = conf.blocklist.filter(d => !drop.includes(d));
+      F.removeFromBlocklist(drop.filter(d => !builtin.has(d) && !(conf.groupBlock || []).includes(d)));
+      log(`Tolto dalla lista nera su richiesta: ${drop.join(', ')}`);
+      await saveConf(); syncHosts();
+      return json(200, { ok: true, removed: drop });
     }
     if ((u.pathname === '/speak' || u.pathname === '/speak/stop') && req.method === 'POST') {
       if (u.pathname === '/speak/stop') { stopSpeaking(); return json(200, { ok: true }); }

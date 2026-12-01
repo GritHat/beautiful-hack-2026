@@ -17,6 +17,9 @@
   .item { margin: 0 12px 8px; padding: 8px 12px; background: #fff; border-radius: 10px; border-left: 4px solid #b42727; }
   .item.warning { border-left-color: #8f5300; }
   .item small { color: #586868; display: block; }
+  .item.learned { border-left-color: #4b5f60; display: flex; align-items: center; gap: 8px; }
+  .item.learned span { flex: 1; overflow-wrap: anywhere; }
+  .item.learned button { font: 600 13px system-ui, sans-serif; padding: 6px 10px; border-radius: 99px; border: 1px solid #0e5d57; background: #fff; color: #0e5d57; cursor: pointer; }
   .empty { margin: 0 12px 12px; color: #586868; }
   a.btn { display: block; margin: 12px; padding: 11px; text-align: center; background: #0e5d57; color: #fff; border-radius: 99px; font-weight: 700; text-decoration: none; }
   :focus-visible { outline: 3px solid #1c5fd1; outline-offset: 2px; }
@@ -35,6 +38,7 @@
   <p class="row" id="agent" role="status"></p>
   <h3>Ultimi blocchi</h3>
   <div id="list"></div>
+  <div id="learned" hidden><h3>Siti bloccati da questo browser</h3></div>
   <a class="btn" id="open" href="http://localhost:8080/app/" target="_blank">Apri FarmaScudo</a>
   <script src="popup.js"></script>
 </body></html>

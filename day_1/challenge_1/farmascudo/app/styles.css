@@ -55,6 +55,7 @@
 :root[data-contrast="high"] .card, :root[data-contrast="high"] .btn, :root[data-contrast="high"] .chip { border-width: 2px; }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { font-size: var(--fs); -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
@@ -188,13 +189,14 @@ button.chip:hover { border-color: var(--brand); color: var(--brand); }
 .blurred { filter: blur(4px); user-select: none; }
 
 /* ---------- Gauge ---------- */
-.gauge { position: relative; width: 168px; height: 100px; }
+.gauge { position: relative; width: 168px; height: 100px; flex: none; }
 .gauge svg { width: 100%; height: 100%; overflow: visible; }
 .gauge .val { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-family: "Lexend", sans-serif; font-weight: 700; font-size: 2rem; line-height: 1; }
 .gauge .val small { display: block; font-size: .7rem; font-weight: 500; color: var(--ink-3); margin-top: 4px; font-family: "Atkinson Hyperlegible", sans-serif; }
 
 /* ---------- Analysis ---------- */
-.verdict { display: flex; gap: 20px; align-items: center; padding: 20px; border-radius: 18px; }
+.verdict { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding: 20px; border-radius: 18px; }
+.verdict > div:last-child { flex: 1 1 14rem; min-width: 0; }
 .verdict.danger { background: var(--danger-soft); }
 .verdict.warning { background: var(--warn-soft); }
 .verdict.safe { background: var(--safe-soft); }
@@ -360,6 +362,7 @@ input[type=range]::-webkit-slider-thumb { width: 28px; height: 28px; }
   .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat .n { font-size: 1.6rem; }
   .verdict { flex-direction: column; text-align: center; }
+  .verdict > div:last-child { flex: none; width: 100%; }
   .drawer { border-radius: 22px 22px 0 0; align-self: end; max-height: 92vh; }
   .overlay { padding: 0; place-items: end center; }
   .toasts { right: 16px; bottom: 90px; }
@@ -729,9 +732,11 @@ body.g-open > :not(.g-root) { display: none !important; }
 .wa-input textarea { min-height: 44px; max-height: 120px; padding: 10px 14px; border-radius: 22px; resize: none; }
 .wa-input .iconbtn { cursor: pointer; flex: none; }
 .wa-input .btn { min-width: 48px; padding: 10px 14px; }
-/* Telegram: colori del canale principale */
-.wa-head { background: #2aabee; }
-.wa-av { background: #fff; color: #2aabee; }
+/* Telegram: colori del canale principale (blu scuro: testo bianco leggibile, contrasto 5,8:1) */
+.wa-head { background: #1769a8; }
+.wa-head small { opacity: 1; font-size: .85rem; }
+:root[data-contrast="high"] .wa-head { background: #0b3f5e; }
+.wa-av { background: #fff; color: #1769a8; }
 .wa-msgs { background: #dfe9f1; }
 .wa-msg.me { background: #e1fec6; }
 
@@ -784,3 +789,19 @@ body.g-open > :not(.g-root) { display: none !important; }
 .ck-where select { flex: 1 1 180px; min-width: 0; min-height: 48px; }
 @media (max-width: 480px) { .ck-where label, .ck-where select { flex-basis: 100%; } }
 @media (max-width: 820px) { .wa-chat { order: -1; } }
+/* Chat in tema scuro anche con «Aspetto: Automatico» */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wa-msgs { background: #0b141a; }
+  :root:not([data-theme="light"]) .wa-msg { background: #202c33; color: #e9edef; }
+  :root:not([data-theme="light"]) .wa-msg.me { background: #005c4b; }
+  :root:not([data-theme="light"]) .wa-msg a { color: #53bdeb; }
+}
+:root[data-theme="dark"] .wa-msg a { color: #53bdeb; }
+/* Bersagli più comodi da toccare: sezioni a scomparsa e link alle fonti */
+summary { min-height: 44px; padding-block: 10px; }
+.tiny a, a.tiny { display: inline-block; padding-block: 6px; }
+/* Telefono: testi piccoli un po' più grandi, filtri e pulsanti a segmenti alti 44px */
+@media (max-width: 820px) {
+  .tiny, .badge { font-size: .8rem; }
+  .chip, .seg button { min-height: 44px; }
+}

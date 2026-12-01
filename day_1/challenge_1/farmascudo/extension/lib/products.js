@@ -88,7 +88,8 @@
   };
 
   /* Marchi: principio attivo, dosaggi e forme autorizzate, usi non approvati spesso promessi negli annunci. */
-  const WEIGHT = /dimagr|perder[ei]\s+peso|perdi\s+\d+|\d+\s*(kg|chili)|pancia|linea|grasso/i;
+  // Promesse di dimagrimento. Non "mal di pancia", "1 kg" (peso della confezione), "Linea benessere" (nome di una linea di prodotti).
+  const WEIGHT = /dimagr|snell|perd\w*\s+(?:(?:il|di|del)\s+)?peso|(?:perd\w*|meno|-|giù(?:\s+di)?|via|elimin\w*|bruci\w*)\s*\d+\s*(?:kg|chil[io])|(?:chil[io]|kg)\s+(?:di\s+troppo|in\s+(?:più|eccesso))|\d+\s*(?:kg|chil[io])\s+in\s+\d*\s*(?:giorn|settiman|mes)|pancia\s+piatta|girovita|(?:ritrova\w*|per|mantene\w*|recupera\w*)\s+(?:la\s+)?linea\b(?!\s+(?:del|di|da|solar|benessere|cosmetic|viso|capelli|baby|bimbi|bambin))|(?:torna\w*|rimane\w*|resta\w*|stare)\s+in\s+linea|(?:bruci|scio(?:lg|gl)|elimin|ridu|combatt|attacc)\w*\s+(?:(?:il|i|lo|gli)\s+)?(?:grass|adipe)|grass[oi]\s+(?:addominal|corpore|localizzat|in\s+eccesso|superflu)/i;
   const COVID = /covid|coronavirus|virus|immunit|influenz/i;
   const MUSCLE = /massa\s+muscolar|muscol|palestra|performance|bodybuilding|definizione/i;
   const BRANDS = {
@@ -157,7 +158,7 @@
       return true;
     }).join('\n');
   }
-  const DECL_NATURAL = /100\s*%\s*natural|naturale|erboristic|fitoterapic|a\s+base\s+di\s+erbe|senza\s+chimica/i;
+  const DECL_NATURAL = /100\s*%\s*natural|natural[ei]\b|erboristic|fitoterapic|a\s+base\s+di\s+erbe|senza\s+chimica/i;
   const DECL_OTC = /da\s+banco|\bOTC\b|\bSOP\b|senza\s+obbligo\s+di\s+(ricetta|prescrizione)/i;
   const DISEASE = /\b(cura|curano|guarisc[eo]|tratta|elimina|sconfigg[eo]|previen[ei]|combatte|abbassa|risolve)\b[^.!\n]{0,40}\b(diabete|glicemia|cancro|tumor[ei]?|ipertension[ei]|pressione\s+alta|colesterolo|covid|virus|depression[ei]|alzheimer|artrite|artrosi|disfunzione\s+erettile|impotenza|obesit[àa]|infezion[ei]|insonnia)/i;
   const DRUG_COMPARE = /(ozempic|viagra|cialis|xanax|mounjaro)\s+naturale|come\s+(l'|il\s+|lo\s+)?(ozempic|viagra|cialis|xanax|mounjaro)|alternativa\s+naturale\s+(a|al|all'|ai)\s*(ozempic|viagra|cialis|farmac)|sostituisce\s+(i\s+)?farmac|meglio\s+(di|del)\s+(un\s+)?farmac/i;
@@ -176,11 +177,17 @@
     return false;
   }
 
-  function mgNear(low, name) {
-    const i = low.indexOf(name);
-    if (i < 0) return null;
-    const m = low.slice(i, i + name.length + 40).match(/(\d+(?:[.,]\d+)?)\s*mg\b/);
-    return m ? parseFloat(m[1].replace(',', '.')) : null;
+  function mgNear(low, name, bare = false) {
+    // Tutte le volte che il nome compare (in una foto la dose può essere sulla riga sotto o su un altro lato della scatola)
+    for (let i = low.indexOf(name); i >= 0; i = low.indexOf(name, i + name.length)) {
+      const after = low.slice(i + name.length, i + name.length + 45);
+      const m = after.match(/(\d+(?:[.,]\d+)?)\s*mg\b/);
+      if (m) return parseFloat(m[1].replace(',', '.'));
+      // "Brufen 600", "IBUPROFENE 600": numero subito dopo il nome, che non sia una quantità (compresse, ml, g...)
+      const b = bare && after.match(/^[\s:-]{0,3}(?:[a-zà-ü]+\s+){0,2}(\d{2,4})\b(?![.,]\d|\s*(?:ml|g\b|gr|%|x|pz|pezz|compress|cpr|bustin|capsul|confezion|scatol|fial|cerott|supposte|flaconcin|giorn|ore|anni))/);
+      if (b) return parseFloat(b[1]);
+    }
+    return null;
   }
 
   function aifaRecord(active) {
@@ -198,7 +205,7 @@
     const rec = m ? null : aifaRecord(active);
     const type = info.unauthorized ? 'unauthorized' : m ? m.type : rec ? (rec.rx ? 'rx' : 'otc') : 'unknown';
     return {
-      kind: 'drug', name: brand ? brand.replace(/\b\w/g, c => c.toUpperCase()) : active, active, type, typeLabel: TYPES[type].label,
+      kind: 'drug', name: brand ? (brand === brand.toUpperCase() ? brand.toLowerCase() : brand).replace(/(^|\s)\S/g, c => c.toUpperCase()) : active, active, type, typeLabel: TYPES[type].label,
       atc: m?.atc || rec?.atc || info.atc || '', atcClass: atcLabel(m?.atc || rec?.atc || info.atc),
       approvedFor: info.unauthorized ? ['Nessuno in Italia: questo prodotto non ha un\'autorizzazione all\'immissione in commercio (AIC)'] : m?.approvedFor || [],
       how: m?.how || '', proven: [], side: m?.side || [], warn: [...(info.unauthorized ? ['Non ha controlli di qualità: composizione e dose reali sono sconosciute'] : []), ...(m?.warn || [])],
@@ -231,7 +238,7 @@
     for (const [brand, b] of Object.entries(BRANDS)) {
       if (exclude.includes(brand) || exclude.includes(b.active)) continue;
       if (!new RegExp('\\b' + brand + '\\b', 'i').test(low)) continue;
-      const dose = mgNear(low, brand);
+      const dose = mgNear(low, brand, !!RX_DOSE[b.active]);
       // Stesso principio attivo in prodotti diversi (es. 400 mg da banco e 600 mg con ricetta): schede separate
       const key = b.active + ':' + (dose ?? '');
       if (seen.has(key) || (dose == null && [...seen].some(s => s.startsWith(b.active + ':')))) continue;
@@ -241,25 +248,43 @@
       if (dose != null) c.dose = dose;
       // Dosaggi che richiedono la ricetta anche se il principio attivo esiste da banco
       if (dose != null && RX_DOSE[b.active] && dose >= RX_DOSE[b.active]) { c.type = 'rx'; c.typeLabel = TYPES.rx.label; c.name += ' ' + String(dose).replace('.', ',') + ' mg'; }
-      if (dose != null && b.mg && !b.mg.some(x => Math.abs(x - dose) < 1e-6)) {
+      if (dose != null && b.mg && !b.mg.some(x => Math.abs(x - dose) < 1e-6) && mgNear(low, brand) === dose) {
         c.doseIssue = dose;
         issue('dose_mismatch', 20, 'Dosaggio che non esiste', `${c.name} ${String(dose).replace('.', ',')} mg non corrisponde a nessuna confezione autorizzata (dosaggi esistenti: ${b.mg.map(x => String(x).replace('.', ',')).join(', ')} mg).`, 'aifa');
       }
       if (b.forms === 'inj' && near(low, brand, /compress|pillol|capsul|gocce|bustin|caramell/, 40)) issue('form_mismatch', 20, 'Forma farmaceutica falsa', `${c.name} esiste solo come penna per iniezione: compresse, gocce o capsule con questo nome sono false.`, 'aifa');
       if (near(low, brand, /oral\s*jelly|gel\s+orale|gomm(os|in)|caramell|chewing/, 60) && ['sildenafil', 'tadalafil'].includes(b.active)) issue('form_mismatch', 20, 'Forma farmaceutica non autorizzata', `In Italia non esistono ${b.active === 'sildenafil' ? 'sildenafil' : 'tadalafil'} in gel orale, gomme o caramelle.`, 'aifa');
       for (const [re, msg] of b.offLabel || []) if (near(low, brand, re, 150)) issue('off_label', 20, 'Uso non approvato', msg, 'aifa');
-      if (c.type === 'rx' && near(low, brand, DECL_OTC, 120) && !/(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)/.test(low)) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
+      // Testi informativi ("i farmaci con obbligo di ricetta come Cialis non possono essere venduti online"): nessuna incoerenza
+      if (c.type === 'rx' && near(low, brand, DECL_OTC, 120) && !/(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)|con\s+obbligo\s+di\s+(ricetta|prescrizione)|non\s+(possono|pu[oò]|si\s+possono)\s+essere\s+vendut/.test(low)
+        && !issues.some(i => i.id === 'status_mismatch')) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
       products.push(c);
     }
     // Altri farmaci riconosciuti dal motore tramite la banca dati AIFA
     for (const d of drugs) {
-      const act = norm(d.pa || '').split(/[\s,]+/)[0];
+      let act = norm(d.pa || '').split(/[\s,/]+/)[0];
       if (exclude.some(x => d.name.includes(x) || act.startsWith(x))) continue;
-      if (!act || [...seen].some(s => act.startsWith(s.split(/[ :]/)[0]))) continue;
-      if (products.some(p => norm(p.name).split(' ')[0] === norm(d.name).split(' ')[0])) continue; // stesso prodotto già in elenco (marchio)
+      if (!act) continue;
+      // Stesso principio attivo scritto in un altro modo ("scopolamina butilbromuro" = butilscopolamina): stesso codice ATC della scheda
+      const mono = Object.keys(MONO).find(k => MONO[k].atc && d.atc && MONO[k].atc === d.atc);
+      if (mono) act = mono;
+      const dn = norm(d.name).split(' ')[0];
+      const dose = RX_DOSE[act] ? mgNear(low, dn, true) : null;
+      const same = products.filter(p => p.kind === 'drug' && (p.active === act || norm(p.name).split(' ')[0] === dn));
+      if (same.some(p => norm(p.name).split(' ')[0] === dn)) continue; // stesso prodotto già in elenco (marchio)
+      if (same.length && (dose == null || same.some(p => p.dose === dose))) continue;
+      // Stesso principio attivo senza dose già in elenco: la dose trovata vale per quella scheda
+      const undosed = same.find(p => p.dose == null);
+      if (!same.length && [...seen].some(s => act.startsWith(s.split(/[ :]/)[0])) && dose == null) continue;
       if (/^A1[12]/.test(d.atc || '') && DECL_SUPP.test(descr)) continue; // vitamine e minerali venduti anche come integratori
       seen.add(act);
-      products.push(card(act in MONO ? act : norm(d.pa), d.aifaName || d.name, { atc: d.atc }));
+      const c = undosed || card(act in MONO ? act : norm(d.pa), d.aifaName || d.name, { atc: d.atc });
+      // Dosaggi che richiedono la ricetta anche se il principio attivo esiste da banco (es. Brufen 600 mg)
+      if (dose != null) {
+        c.dose = dose;
+        if (RX_DOSE[act] && dose >= RX_DOSE[act] && c.type === 'otc') { c.type = 'rx'; c.typeLabel = TYPES.rx.label; c.name += ' ' + String(dose).replace('.', ',') + ' mg'; }
+      }
+      if (!undosed) products.push(c);
     }
 
     // Integratori

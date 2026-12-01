@@ -69,7 +69,15 @@
     const links = [...document.querySelectorAll('a[href*="salute.gov.it"]')].map(a => a.href).join(' ');
     if (!hasExt && window.FarmaScudoReport) {
       // Pagine di prova senza estensione: stesso motore eseguito nella pagina.
-      return Promise.resolve(items.map(it => window.FarmaScudoReport.build({ key: it.key, text: it.text, title: it.title, url: it.url ? (/^https?:/.test(it.url) ? it.url : 'https://' + it.url) : location.href, channel: it.channel || channel, kind: it.kind, commerce: it.commerce, html: links })));
+      // Come nell'estensione: un singolo post su social e marketplace si valuta come contenuto, non come pagina della piattaforma
+      const R = window.FarmaScudoReport, FS = window.FarmaScudo;
+      return Promise.resolve(items.map(it => {
+        const ad = { key: it.key, text: it.text, title: it.title, url: it.url ? (/^https?:/.test(it.url) ? it.url : 'https://' + it.url) : location.href, channel: it.channel || channel, kind: it.kind, commerce: it.commerce, html: links };
+        const r = R.build(ad);
+        if (it.key === 'page' || r.level !== 'warning' || !FS?.isPlatform(FS.hostOf(ad.url))) return r;
+        const p = R.build({ ...ad, partial: true });
+        return p.level === 'danger' ? p : r;
+      }));
     }
     if (!hasExt) return Promise.resolve([]);
     return new Promise(res => chrome.runtime.sendMessage({ type: 'analyze', page: { url: location.href, channel, links }, items }, r => { unlockMode = r?.unlock || 'self'; res(r?.results || []); }));

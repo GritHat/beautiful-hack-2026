@@ -33,6 +33,9 @@ object Dns {
         return sb.toString().lowercase() to (i + 4)
     }
 
+    /** Risposta troncata dal server (bit TC): quella completa va chiesta via TCP. */
+    fun truncated(dns: ByteArray) = dns.size >= 12 && (dns[2].toInt() and 0x02) != 0
+
     fun qtype(dns: ByteArray, qEnd: Int): Int = u16(dns, qEnd - 4)
 
     /** Risposta "il sito non esiste" (NXDOMAIN): il browser mostra un errore e non apre la pagina. */

@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInit = false // il motore della voce ha finito di avviarsi (con o senza successo)
+    private var pendingSpeak: Pair<String, Double>? = null // "Ascolta" toccato prima che la voce fosse pronta
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private var pendingShare: JSONObject? = null
     private var pendingRoute: String? = null
@@ -59,7 +61,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         Notifier.channels(this)
-        WebView.setWebContentsDebuggingEnabled(true)
+        // Ispezione delle pagine da computer solo nelle versioni di prova: in quella vera esporrebbe il token del dispositivo
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this)
         setContentView(web)
         web.settings.apply {
@@ -122,6 +125,8 @@ class MainActivity : ComponentActivity() {
         tts = TextToSpeech(this) { s ->
             ttsReady = s == TextToSpeech.SUCCESS
             if (ttsReady && (tts?.setLanguage(Locale.ITALIAN) ?: -1) < 0) ttsReady = false
+            ttsInit = true
+            pendingSpeak?.let { (text, rate) -> pendingSpeak = null; speakNow(text, rate) }
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
@@ -133,7 +138,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
-    override fun onResume() { super.onResume(); js("FSNative.onProtection && FSNative.onProtection('${if (ShieldVpnService.running) "on" else "off"}')") }
+    override fun onResume() {
+        super.onResume()
+        // Tornando nell'app: regole del gruppo aggiornate subito (es. un sito tolto dalla lista nera da un altro dispositivo)
+        ShieldVpnService.instance?.let { s -> if (System.currentTimeMillis() - s.lastRules > 15_000) { s.lastRules = 0; thread { s.refreshRules() } } }
+        js("FSNative.onProtection && FSNative.onProtection('${if (ShieldVpnService.running) "on" else "off"}')")
+    }
     override fun onDestroy() { tts?.shutdown(); ShieldVpnService.onState = null; super.onDestroy() }
 
     /** Apre il centro di controllo se raggiungibile, altrimenti la copia interna (controlli manuali). */
@@ -216,6 +226,15 @@ class MainActivity : ComponentActivity() {
         return WebResourceResponse(mime, null, 200, "OK", mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"), f.inputStream())
     }
 
+    /** Legge il testo ad alta voce (sul thread dell'interfaccia). */
+    private fun speakNow(text: String, rate: Double) {
+        val t = tts ?: return
+        if (!ttsReady) { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd('unavailable')"); return }
+        t.setSpeechRate(rate.toFloat()); t.stop()
+        val parts = text.split(Regex("(?<=[.!?;])\\s+")).filter { it.isNotBlank() }.ifEmpty { listOf(text) }
+        parts.forEachIndexed { i, p -> t.speak(p, TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) "fs-last" else "fs-$i") }
+    }
+
     private fun js(code: String) { if (::web.isInitialized) web.post { web.evaluateJavascript("window.FSNative = window.FSNative || {}; $code", null) } }
 
     private fun notifState(): String = when {
@@ -252,22 +271,23 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun alwaysOn() = runOnUiThread { runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } }
 
         @JavascriptInterface fun speak(text: String, rate: Double) = runOnUiThread {
-            val t = tts ?: return@runOnUiThread
-            if (!ttsReady) { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd('unavailable')"); return@runOnUiThread }
-            t.setSpeechRate(rate.toFloat()); t.stop()
-            val parts = text.split(Regex("(?<=[.!?;])\\s+")).filter { it.isNotBlank() }.ifEmpty { listOf(text) }
-            parts.forEachIndexed { i, p -> t.speak(p, TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) "fs-last" else "fs-$i") }
+            // Voce non ancora pronta (subito dopo l'apertura dell'app): legge appena è pronta
+            if (!ttsInit) pendingSpeak = text to rate else speakNow(text, rate)
         }
-        @JavascriptInterface fun stopSpeak() { tts?.stop() }
+        @JavascriptInterface fun stopSpeak() = runOnUiThread { pendingSpeak = null; tts?.stop() }
 
         @JavascriptInterface fun notifState() = this@MainActivity.notifState()
         @JavascriptInterface fun requestNotif() = runOnUiThread {
-            if (Build.VERSION.SDK_INT >= 33 && this@MainActivity.notifState() != "granted") {
-                getSharedPreferences("farmascudo", MODE_PRIVATE).edit().putBoolean("notifAsked", true).apply()
-                notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else if (this@MainActivity.notifState() != "granted") {
-                runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
-            } else js("FSNative.onNotif && FSNative.onNotif('granted')")
+            val s = this@MainActivity.notifState()
+            when {
+                s == "granted" -> js("FSNative.onNotif && FSNative.onNotif('granted')")
+                Build.VERSION.SDK_INT >= 33 && s == "default" -> {
+                    getSharedPreferences("farmascudo", MODE_PRIVATE).edit().putBoolean("notifAsked", true).apply()
+                    notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                // Negate per sempre (o Android < 13): si attivano solo dalle impostazioni dell'app
+                else -> runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+            }
         }
         @JavascriptInterface fun notify(title: String, body: String, route: String) { Notifier.info(this@MainActivity, title, body, route) }
         @JavascriptInterface fun openExternal(url: String) = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }

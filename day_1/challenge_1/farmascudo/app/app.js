@@ -155,6 +155,8 @@
   const reduced = () => st.settings.motion === 'reduce' || (st.settings.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const G = () => st.group;
   const meId = () => st.policy?.member || st.dev?.member;
+  // «di Maria» / «tuo»: evita «di Tu» quando la persona è chi sta usando l'app
+  const ofWhom = (m, mine = 'tuo') => m?.id === meId() ? mine : 'di ' + esc(m?.name || 'questa persona');
   const me = () => G()?.members.find(m => m.id === meId()) || (st.policy ? { id: st.policy.member, name: st.policy.name || 'Tu', age: st.policy.age || 'adult', role: st.role, ...st.policy } : { name: 'Tu', age: 'adult', role: 'admin', policy: 'standard', unlock: 'self' });
   const memberOf = id => G()?.members.find(m => m.id === id);
   const devOf = id => st.devices.find(d => d.id === id);
@@ -851,12 +853,14 @@
   }
   function productBlock(ins, item, compact, bare = false) {
     const ok = !ins.issues.length;
-    return `<div class="product ${ok ? 'ok' : 'ko'} ${bare ? 'bare' : ''}">
+    return `<div class="product ${ok ? (ins.declared ? 'ok' : '') : 'ko'} ${bare ? 'bare' : ''}">
       ${bare ? '' : `<h3>${ic('pill')} Cosa stai comprando</h3>`}
       <div class="classif" role="group" aria-label="Classificazione">
         <span class="cl"><span class="tiny">Secondo l'annuncio</span><b>${esc(ins.declared ? ins.declaredLabel : 'non indicato')}</b></span><span class="arrow" aria-hidden="true">→</span>
         <span class="cl real"><span class="tiny">In realtà</span><b>${esc(ins.actualLabel)}</b></span>
-        <span class="badge ${ok ? 'b-safe' : 'b-danger'}">${ic(ok ? 'check' : 'x')} ${ok ? 'Descrizione corretta' : 'Prodotto non conforme'}</span>
+        ${!ok ? `<span class="badge b-danger">${ic('x')} Prodotto non conforme</span>`
+          : !ins.declared ? `<span class="badge b-info">${ic('info')} L'annuncio non dice che tipo di prodotto è</span>`
+          : `<span class="badge b-safe">${ic('check')} Descrizione corretta</span>`}
       </div>
       ${ins.issues.length ? `<ul class="issues">${ins.issues.map(i => `<li>${ic('alert')}<div><b>${esc(i.label)}</b><span>${esc(i.detail)}</span><span class="tiny">Fonte: <a href="${i.source.url}" target="_blank" rel="noopener">${esc(i.source.label)}</a></span></div></li>`).join('')}</ul>` : ''}
       ${ins.products.map(p => `<details class="pcard" ${compact && ins.products.length > 1 ? '' : 'open'}>
@@ -946,7 +950,7 @@
           const devs = st.devices.filter(d => d.member === m.id);
           const n = st.feed.filter(f => f.member === m.id && f.r.level === 'danger').length;
           return `<li class="person">${avatar(m)}<div style="flex:1;min-width:0"><b>${esc(m.name)}${m.id === meId() ? ' (tu)' : ''}</b><div class="tiny">${AGES[m.age]?.short || ''} · ${ROLES[m.role]} · protezione ${(F.POLICIES[m.policy] || F.POLICIES.standard).label.toLowerCase()} · ${plural(devs.length, 'dispositivo', 'dispositivi')}${n ? ` · ${plural(n, 'blocco', 'blocchi')}` : ''}</div></div>
-            ${canAdmin() ? `<button class="btn sm" data-pair="${m.id}" aria-label="Collega un dispositivo di ${esc(m.name)}">${ic('link')} Collega</button><button class="btn sm" data-edit="${m.id}" aria-label="Regole di ${esc(m.name)}">${ic('sliders')} Regole</button>` : ''}</li>`;
+            ${canAdmin() ? `<button class="btn sm" data-pair="${m.id}" aria-label="Collega un dispositivo ${ofWhom(m)}">${ic('link')} Collega</button><button class="btn sm" data-edit="${m.id}" aria-label="Regole ${ofWhom(m, 'tue')}">${ic('sliders')} Regole</button>` : ''}</li>`;
         }).join('')}</ul></section>
 
       <div class="section-title"><h2>Dispositivi collegati</h2>${canAdmin() ? `<button class="btn sm primary" data-pair="${meId()}">${ic('plus')} Collega un dispositivo</button>` : ''}</div>
@@ -969,7 +973,7 @@
     const isNew = !m;
     const x = m || member('', 'adult');
     layer(`<div class="overlay" data-close><div class="drawer narrow" role="dialog" aria-modal="true" aria-labelledby="em-t">
-      <div class="dhead"><h2 id="em-t" class="h3">${isNew ? 'Aggiungi una persona' : 'Regole di ' + esc(x.name)}</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
+      <div class="dhead"><h2 id="em-t" class="h3">${isNew ? 'Aggiungi una persona' : 'Regole ' + ofWhom(x, 'tue')}</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
       <form class="dbody" id="em-form" data-id="${isNew ? '' : x.id}">
         <div><label class="lbl" for="em-name">Nome</label><input id="em-name" type="text" required value="${esc(x.name)}" autocomplete="off"></div>
         <fieldset class="radios"><legend class="lbl">Età (imposta da sola le regole consigliate)</legend>${Object.entries(AGES).map(([k, a]) => `<label class="radio"><input type="radio" name="age" value="${k}" ${x.age === k ? 'checked' : ''}> ${a.label}</label>`).join('')}</fieldset>
@@ -1013,7 +1017,7 @@
     const code = r.code.replace(/(\d{3})(\d{3})/, '$1 $2');
     const hubUrl = base || location.origin;
     layer(`<div class="overlay" data-close><div class="drawer narrow" role="dialog" aria-modal="true" aria-labelledby="pd-t">
-      <div class="dhead"><h2 id="pd-t" class="h3">Collega un dispositivo di ${esc(m?.name || '')}</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
+      <div class="dhead"><h2 id="pd-t" class="h3">Collega un dispositivo ${ofWhom(m)}</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
       <div class="dbody">
         <div class="seg" role="tablist" aria-label="Tipo di dispositivo">
           <button role="tab" class="on" aria-selected="true" data-ptype="phone" id="pt-phone">${ic('phone')} Telefono o tablet</button>
@@ -1026,7 +1030,7 @@
           <p class="tiny" id="pd-exp">Valido fino alle ${hhmm(new Date(r.expires))} · si può usare una sola volta</p>
         </div>
         <div id="pc-panel" class="stack" hidden>
-          <p class="small">Sul computer da proteggere scarica ed esegui l'installatore: è già collegato a ${esc(m?.name || 'questa persona')}.</p>
+          <p class="small">Sul computer da proteggere scarica ed esegui l'installatore: è già collegato ${m?.id === meId() ? 'a te' : 'a ' + esc(m?.name || 'questa persona')}.</p>
           <button class="btn primary" data-act="install-other" data-member="${memberId}">${ic('download')} Scarica l'installatore</button>
         </div>
         <button class="btn primary" data-close>${ic('check')} Fatto</button>
@@ -1104,7 +1108,7 @@
           <h2 id="prot-t">Protezione su questo dispositivo</h2>
           <div data-region="layers2">${REGION.layers2()}</div>
           ${(() => { const [k, d] = notifState(); return `<div class="layer"><div style="flex:1"><b class="small">Notifiche</b><div class="tiny" id="notif-d" role="status">${esc(d)}</div></div>
-            ${k === 'on' ? `<span class="badge b-safe">${ic('check')} Attive</span><button class="btn sm" data-act="notif-test">${ic('bell')} Prova</button>` : k === 'off' ? `<button class="btn sm" data-act="notif">${ic('bell')} Attiva</button>` : `<span class="badge b-warning">Non attive</span>`}</div>`; })()}
+            ${k === 'on' ? `<span class="badge b-safe">${ic('check')} Attive</span><button class="btn sm" data-act="notif-test">${ic('bell')} Prova</button>` : k === 'off' ? `<button class="btn sm" data-act="notif">${ic('bell')} Attiva</button>` : `<span class="badge b-warning">Non attive</span>${k === 'denied' && NATIVE ? `<button class="btn sm" data-act="notif">${ic('bell')} Apri impostazioni</button>` : ''}`}</div>`; })()}
           ${!NATIVE && !mobile() ? '<p class="tiny">Il blocco di pubblicità e popup si attiva dal pannello dell\'estensione (icona di FarmaScudo nel browser).</p>' : ''}
         </section>
         <section class="card stack" aria-labelledby="adv-t">
@@ -1119,7 +1123,7 @@
           <div><label class="lbl" for="block">Siti sempre bloccati (uno per riga)</label><textarea id="block" rows="3" style="min-height:80px">${esc(canAdmin() && G() ? (G().block || []).join('\n') : a.block)}</textarea></div>
           ${canAdmin() && G() ? `<p class="tiny">Valgono per tutto il gruppo: estensioni, servizi di sistema e telefoni.</p>
           <div><b class="small">Siti imparati dalla lista nera</b><p class="tiny">FarmaScudo li ha bloccati analizzando le loro pagine. Se uno è lecito, toglilo: verrà anche consentito.</p><div id="learned" class="stack" style="gap:6px;margin-top:6px" aria-live="polite"><span class="tiny">Caricamento…</span></div></div>` : ''}
-          <div class="row wrap"><button class="btn sm" data-act="save-adv">${ic('check')} Salva</button><button class="btn sm" data-act="export">${ic('download')} Esporta configurazione</button></div>
+          <div class="row wrap"><button class="btn sm" data-act="save-adv">${ic('check')} Salva</button>${!NATIVE || NATIVE.saveText ? `<button class="btn sm" data-act="export">${ic('download')} Esporta configurazione</button>` : ''}</div>
         </section>
         <section class="card stack" aria-labelledby="pri-t">
           <h2 id="pri-t">Privacy e account</h2>
@@ -1144,9 +1148,18 @@
       + (a ? `<div class="layer"><div style="flex:1"><b class="small">Blocco per tutte le app</b><div class="tiny">${a.systemBlock ? 'Attivo: i siti in lista nera sono bloccati anche fuori dal browser' : 'Non attivo (facoltativo): blocca i siti in lista nera anche fuori dal browser. Si attiva reinstallando con l\'opzione «Blocco per tutte le app», che chiede la password di amministratore.'}</div></div>${a.systemBlock ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : `<span class="badge b-info">Facoltativo</span>`}</div>` : '');
   };
   /** Lista nera condivisa dal centro e siti vietati dal gruppo: valgono anche nei controlli fatti nell'app. */
+  let sharedBL = [], groupBL = null;
   async function seedLists() {
-    try { const b = await hubFetch('/api/blocklist'); F.addToBlocklist((b.domains || []).filter(d => F.learnable(d))); } catch { /* offline */ }
-    F.addToBlocklist(G()?.block || st.policy?.block || []);
+    try { const b = await hubFetch('/api/blocklist'); sharedBL = (b.domains || []).filter(d => F.learnable(d)); F.addToBlocklist(sharedBL); } catch { /* offline */ }
+    const nb = G()?.block || st.policy?.block || [];
+    // Siti tolti da «sempre bloccati» del gruppo: si sbloccano, ma non se sono nella lista nera verificata, in quella condivisa o in quella personale
+    if (groupBL) {
+      const norm = d => String(d.domain || d).toLowerCase().replace(/^www\./, '');
+      const keep = new Set([...nb, ...sharedBL, ...(window.FS_BLOCKLIST || []), ...st.adv.block.split(/[\s,]+/)].filter(Boolean).map(norm));
+      F.removeFromBlocklist(groupBL.filter(d => !keep.has(norm(d))));
+    }
+    groupBL = [...nb];
+    F.addToBlocklist(nb);
     const allow = G()?.allow || st.policy?.allow || [];
     if (allow.length) F.removeFromBlocklist(allow);
     if (NATIVE?.rulesChanged) NATIVE.rulesChanged();
@@ -1160,7 +1173,7 @@
   }
   /** Stato reale delle notifiche e cosa fare. */
   function notifState() {
-    if (NATIVE) { const n = NATIVE.notifState(); return n === 'granted' ? ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'] : n === 'denied' ? ['denied', 'Bloccate: attivale in Impostazioni del telefono → App → FarmaScudo → Notifiche'] : ['off', 'Non ancora attive']; }
+    if (NATIVE) { const n = NATIVE.notifState(); return n === 'granted' ? ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'] : n === 'denied' ? ['denied', 'Spente nelle impostazioni del telefono: tocca «Apri impostazioni» e attiva le notifiche di FarmaScudo'] : ['off', 'Non ancora attive']; }
     if (!('Notification' in window)) return ['na', 'Non supportate da questo browser'];
     if (!window.isSecureContext) return ['insecure', `Il browser permette le notifiche solo da indirizzi sicuri: apri l'app da ${location.port ? `http://localhost:${location.port}` : 'http://localhost'}/app/ su questo computer.`];
     if (Notification.permission === 'granted') return ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'];
@@ -1401,7 +1414,12 @@
       case 'install-other': return installGuide(d.member, true);
       case 'recheck': { await detectLocal(); $('#ig-res').textContent = mobile() ? (st.proxy ? '✓ Protezione del browser attiva' : 'Non ancora attiva: controlla l\'indirizzo e che il telefono sia sulla rete di casa') : `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; refresh(); return; }
       case 'notif': {
-        if (NATIVE) { window.FSNative.onNotif = s => { announce(s === 'granted' ? 'Notifiche attive' : 'Notifiche non attivate', s !== 'granted'); render(); }; NATIVE.requestNotif(); return; }
+        if (NATIVE) {
+          window.FSNative.onNotif = s => { announce(s === 'granted' ? 'Notifiche attive' : 'Notifiche non attivate: puoi attivarle da «Apri impostazioni»', s !== 'granted'); render(); };
+          // Negate per sempre: Android non chiede più, si apre la pagina delle notifiche dell'app; al ritorno aggiorniamo lo stato
+          if (NATIVE.notifState() === 'denied') { announce('Si apre la pagina delle notifiche di FarmaScudo: attiva «Mostra notifiche» e torna qui.'); const back = () => { if (document.visibilityState !== 'visible') return; document.removeEventListener('visibilitychange', back); if (!$('#layer').innerHTML) render(); }; document.addEventListener('visibilitychange', back); }
+          NATIVE.requestNotif(); return;
+        }
         let res = 'default';
         try { res = await Promise.race([Notification.requestPermission(), sleep(15000).then(() => 'timeout')]); } catch { /* non supportato */ }
         if (res === 'granted') { try { new Notification('FarmaScudo', { body: 'Notifiche attive: ti avviseremo quando blocchiamo qualcosa.', icon: 'icons/icon-192.png' }); } catch { /* ignora */ } announce('Notifiche attive'); }
@@ -1418,7 +1436,10 @@
         store.set('adv', st.adv); applyCustom(); announce('Configurazione salvata'); t.innerHTML = `${ic('check')} Salvato`; return;
       }
       case 'export': {
-        const blob = new Blob([JSON.stringify({ app: 'farmascudo', version: '1.1', group: st.group, settings: st.settings, advanced: st.adv }, null, 2)], { type: 'application/json' });
+        const json = JSON.stringify({ app: 'farmascudo', version: '1.1', group: st.group, settings: st.settings, advanced: st.adv }, null, 2);
+        // Nell'app Android il browser interno non scarica file: lo salva o condivide l'app
+        if (NATIVE) { if (NATIVE.saveText) NATIVE.saveText('farmascudo-configurazione.json', 'application/json', json); return; }
+        const blob = new Blob([json], { type: 'application/json' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'farmascudo-configurazione.json'; a.click(); URL.revokeObjectURL(a.href); return;
       }
       case 'leave': {
@@ -1470,7 +1491,8 @@
     }
     if (['ArrowLeft', 'ArrowRight'].includes(e.key) && e.target.getAttribute('role') === 'tab') {
       const tabs = $$('[role="tab"]', e.target.parentElement); const i = tabs.indexOf(e.target);
-      tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].click();
+      const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      n.click(); n.focus(); e.preventDefault();
     }
   });
   window.addEventListener('hashchange', () => { const r = routeOf(); if (r && r !== st.route) go(r); });
@@ -1595,12 +1617,12 @@
       <form class="dbody" id="nc-form">
         <p class="small">Il modo più semplice: sul computer apri FarmaScudo → <b>Dispositivi → Collega</b> e inquadra il codice QR con la fotocamera del telefono, poi tocca <b>Apri nell'app</b>.</p>
         <p class="small">Oppure inserisci qui l'indirizzo del centro e il codice di 6 cifre:</p>
-        <div><label class="lbl" for="nc-hub">Indirizzo del centro di controllo</label><input id="nc-hub" type="url" inputmode="url" placeholder="http://192.168.1.10:8080" value="${esc(NATIVE.hub() || '')}" required></div>
+        <div><label class="lbl" for="nc-hub">Indirizzo del centro di controllo</label><input id="nc-hub" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="192.168.1.10:8080" value="${esc(NATIVE.hub() || '')}" required></div>
         <div><label class="lbl" for="nc-code">Codice di collegamento</label><input id="nc-code" inputmode="numeric" maxlength="7" placeholder="123 456" required></div>
         <button class="btn primary big" type="submit">${ic('link')} Collega</button>
         ${NATIVE.hub() ? `<button class="btn ghost" type="button" data-act="native-forget">${ic('trash')} Scollega e usa solo i controlli manuali</button>` : `<button class="btn ghost" type="button" data-close>Usa solo i controlli manuali</button>`}
       </form></div></div>`);
-    $('#nc-form').onsubmit = e => { e.preventDefault(); let h = $('#nc-hub').value.trim(); if (!/^https?:\/\//.test(h)) h = 'http://' + h; NATIVE.connect(h.replace(/\/+$/, ''), $('#nc-code').value.replace(/\D/g, '')); };
+    $('#nc-form').onsubmit = e => { e.preventDefault(); let h = $('#nc-hub').value.replace(/\s+/g, ''); if (!/^https?:\/\//.test(h)) h = 'http://' + h; NATIVE.connect(h.replace(/\/+$/, ''), $('#nc-code').value.replace(/\D/g, '')); };
   }
   async function onboardAction(k, btn) {
     if (k === 'bigtext') { st.settings.fs = st.settings.fs > 18 ? 17 : 21; applySettings(); btn.setAttribute('aria-pressed', st.settings.fs > 18); return; }
@@ -1697,16 +1719,18 @@
     (done ? $('#onb-go') : ($('#onb-install') || $('#onb-go')))?.focus();
     if (st.settings.speak) speak($('#onb-t').textContent + '. ' + $('#onb-p').textContent);
     const start = NATIVE ? 'scan' : 'home';
-    const finish = () => { history.replaceState(null, '', location.pathname + '#' + start); st.route = start; layer(''); render(); connectStream(); st.booted = true; if (NATIVE) for (const m of window.FSNativeQueue.splice(0)) window.FSNativeReceive(m); };
+    const finish = () => { history.replaceState(null, '', location.pathname + '#' + start); st.route = start; layer(''); render(); connectStream(); st.booted = true; if (NATIVE) for (const m of window.FSNativeQueue.splice(0)) window.FSNativeReceive(m); if (pendingShare) sharedContent(true); };
     $('#onb-go').onclick = finish;
     if (mobile() && (st.hub.whatsapp || st.hub.telegram) && !st.wa?.linked) { box.insertAdjacentHTML('beforeend', `<button class="btn ghost light-ghost" id="onb-wa">${ic('chat')} Attiva FarmaScudo su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}</button>`); $('#onb-wa').onclick = () => { finish(); go('whatsapp'); }; }
     $('#onb-install')?.addEventListener('click', () => { finish(); NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide(); });
   }
 
   /* ----------------------------------------- contenuti condivisi da altre app */
-  async function sharedContent() {
+  let pendingShare = false;
+  async function sharedContent(force) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
-    if (!q.has('shared')) return;
+    if (!force && !q.has('shared')) return;
+    pendingShare = false;
     try {
       const c = await caches.open('fs-share');
       const file = await c.match('/__fs_shared_file');
@@ -1741,6 +1765,7 @@
   (async () => {
     applySettings(); applyCustom();
     const q = new URLSearchParams(location.search);
+    pendingShare = new URLSearchParams(location.hash.split('?')[1] || '').has('shared');
     try { st.hub = { ...st.hub, ...(await hubFetch('/api/hello')), ok: true }; } catch { st.hub.ok = false; }
     if (st.dev && st.hub.ok) { try { await loadMe(); await seedLists(); } catch { /* token non più valido */ } }
     if (NATIVE && st.hub.ok) NATIVE.setDevice(st.dev ? JSON.stringify({ ...st.dev, hub: location.origin }) : '');

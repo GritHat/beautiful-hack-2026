@@ -1,6 +1,6 @@
 // Service worker: app installabile e utilizzabile offline + ricezione di contenuti condivisi da altre app
 // (Android: "Condividi → FarmaScudo" su screenshot, foto, video, testi e link).
-const CACHE = 'farmascudo-v4';
+const CACHE = 'farmascudo-v5';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'shots.js', 'game.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'lib/data.js', 'lib/blocklist.js', 'lib/engine.js', 'lib/products.js', 'lib/education.js', 'lib/offers.js', 'lib/samples.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });

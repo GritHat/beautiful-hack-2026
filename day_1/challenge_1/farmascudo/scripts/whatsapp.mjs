@@ -58,12 +58,23 @@ export function formatReply(r) {
   const icon = { danger: '🛑', warning: '⚠️', safe: '✅' }[r.level];
   if (!r.pharma && !r.product) return 'Non ho trovato offerte di farmaci o integratori in quello che mi hai mandato. ✅\n\nPuoi inviarmi uno *screenshot*, una *foto della confezione*, un *video*, un *link* o il *testo* di un annuncio.';
   L.push(`${icon} *Rischio ${r.level === 'danger' ? 'ALTO – non comprare' : r.level === 'warning' ? 'MEDIO – fai attenzione' : 'BASSO – nessun problema trovato'}*${r.kindLabel ? ` · ${r.kindLabel.toLowerCase()}` : ''}`);
-  if (r.reasons.length && r.level !== 'safe') L.push(r.reasons.slice(0, 4).map(x => `• ${x}`).join('\n'));
-  if (r.level === 'safe' && r.positives.length) L.push(r.positives.slice(0, 2).map(x => `• ${x}`).join('\n'));
+  const uniq = a => [...new Set(a || [])];
+  const showIssues = r.level !== 'safe'; // esito BASSO (es. pagina informativa): niente ❗ né ❌ che contraddicono il verdetto
+  if (r.reasons.length && showIssues) L.push(uniq(r.reasons).slice(0, 4).map(x => `• ${x}`).join('\n'));
+  if (!showIssues && r.positives.length) L.push(uniq(r.positives).slice(0, 2).map(x => `• ${x}`).join('\n'));
   const p = r.product;
   if (p) {
-    L.push(`💊 *Cosa stai comprando*: ${p.name}\nSecondo l'annuncio: ${p.declared && p.declared !== 'Non indicato' ? p.declared.toLowerCase() : 'non indicato'}\nIn realtà: *${p.actual.toLowerCase()}* ${/ricetta/i.test(p.actual) && r.level === 'danger' && r.reasons.some(x => /senza ricetta|ricetta venduto online/i.test(x)) ? '❌ venduto senza ricetta' : p.consistent ? '✅ classificazione corretta' : p.declared && p.declared.toLowerCase() === p.actual.toLowerCase() ? '❌ descrizione non conforme (promette cose che non può fare)' : '❌ classificazione non rispettata'}`);
-    if (!p.consistent && p.issues.length) L.push(p.issues.slice(0, 2).map(x => `❗ ${x}`).join('\n'));
+    const declared = p.declared && p.declared !== 'Non indicato' ? p.declared : '';
+    const isRx = /ricetta/i.test(p.actual), noRx = r.reasons.some(x => /senza ricetta/i.test(x)), rxOnline = r.reasons.some(x => /ricetta venduto online/i.test(x));
+    // Spunta verde solo per prodotti di libera vendita presentati correttamente; per i farmaci con ricetta una nota neutra
+    const tag = /non autorizzat/i.test(p.actual) ? '❌ vietato in Italia'
+      : isRx && noRx && showIssues ? '❌ venduto senza ricetta'
+      : isRx && rxOnline && showIssues ? '❌ vietato venderlo online: serve la ricetta'
+      : !p.consistent && showIssues ? (!declared || declared.toLowerCase() === p.actual.toLowerCase() ? '❌ descrizione non conforme (promette cose che non può fare)' : '❌ classificazione non rispettata')
+      : isRx ? '– si compra solo in farmacia, con la ricetta del medico'
+      : p.consistent ? '✅ classificazione corretta' : '';
+    L.push(`💊 *Cosa stai comprando*: ${p.name}\nSecondo l'annuncio: ${declared ? declared.toLowerCase() : 'non indicato'}\nIn realtà: *${p.actual.toLowerCase()}* ${tag}`.trimEnd());
+    if (!p.consistent && showIssues && p.issues.length) L.push(uniq(p.issues).slice(0, 2).map(x => `❗ ${x}`).join('\n'));
     if (p.what) L.push(p.what);
     if (p.side?.length) L.push(`_Effetti collaterali:_ ${p.side.join('; ')}`);
     if (p.warn?.length) L.push(`_Attenzione:_ ${p.warn.join('; ')}`);
@@ -83,6 +94,14 @@ export function formatReply(r) {
 export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, policyFor, onEvent, tgUser = () => '' }) {
   state.whatsapp ||= {}; state.waLinks ||= {};
   const allowedHost = (pol, host) => (pol.allow || []).some(d => host === d || host.endsWith('.' + d));
+  const blockedHost = (pol, host) => !!host && !allowedHost(pol, host) && (pol.block || []).some(d => host === d || host.endsWith('.' + d));
+  // Liste del gruppo (consentiti/bloccati): stesso esito di proxy, VPN e controllo dei siti
+  function applyPolicy(rep, pol) {
+    const host = F.hostOf(rep._ad?.url || '');
+    if (host && allowedHost(pol, host)) Object.assign(rep, { level: 'safe', reasons: [] });
+    else if (blockedHost(pol, host)) Object.assign(rep, { level: 'danger', pharma: true, reasons: ['Sito bloccato da chi amministra', ...(rep.reasons || []).filter(x => x !== 'Sito bloccato da chi amministra')] });
+    return rep;
+  }
 
   async function send(to, body) {
     if (!waConfigured()) return;
@@ -122,16 +141,14 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
       rep = await analyzeSite(url, pol).catch(() => null);
       if (!rep) {
         rep = REPORT.build({ text: [text, url.replace(/[-/._?=+]/g, ' ')].join('\n'), url, kind: 'web', partial: true }, pol);
-        if (!rep.pharma && rep.level === 'safe') return { reply: 'Non riesco ad aprire questo sito in questo momento 🙏\nMandami uno *screenshot* della pagina o il nome del prodotto, così ti dico se è sicuro.' };
+        if (!rep.pharma && rep.level === 'safe' && !blockedHost(pol, F.hostOf(url) || '')) return { reply: 'Non riesco ad aprire questo sito in questo momento 🙏\nMandami uno *screenshot* della pagina o il nome del prodotto, così ti dico se è sicuro.' };
       }
       rep._ad = { title: F.hostOf(url), text: '', url, kind: 'web' };
     } else {
       rep = REPORT.build({ text, url, kind: url ? 'web' : 'message', partial: true }, pol);
       rep._ad = { title: text.slice(0, 80), text, url, kind: rep.kind };
     }
-    const host = F.hostOf(rep._ad.url || '');
-    if (host && allowedHost(pol, host)) Object.assign(rep, { level: 'safe', reasons: [] });
-    else if (host && (pol.block || []).some(d => host === d || host.endsWith('.' + d))) Object.assign(rep, { level: 'danger', reasons: ['Sito bloccato da chi amministra', ...(rep.reasons || [])] });
+    applyPolicy(rep, pol);
     return { rep, reply: formatReply(rep) };
   }
 
@@ -141,15 +158,21 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
     const chName = from.startsWith('tg-') ? 'Telegram' : 'WhatsApp';
     if (code) {
       const l = state.waLinks[code.toUpperCase()];
-      if (!l || l.expires < Date.now()) return `Questo codice di attivazione non è più valido. Riprova dall'app FarmaScudo: sezione WhatsApp → Attiva su ${chName}.`;
+      if (!l || l.expires < Date.now()) return `Questo codice di attivazione non è più valido. Riprova dall'app FarmaScudo: sezione Telegram → Attiva su ${chName}.`;
       delete state.waLinks[code.toUpperCase()];
       state.whatsapp[from] = { device: l.device, member: l.member, since: Date.now() }; save();
       const m = memberOf(l.member);
       return `🛡️ *FarmaScudo è attivo su ${chName}*${m ? ` per ${m.name}` : ''}!\n\nQuando vedi un annuncio, un sito o una confezione di cui non sei sicuro, mandami:\n• uno *screenshot*, una *foto della confezione* o un *video*\n• il *link* del sito\n• oppure il *testo* del messaggio\n\nTi rispondo subito se è sicuro comprarlo e cos'è davvero il prodotto.\nPer disattivare scrivi *STOP*.`;
     }
     const link_ = state.whatsapp[from];
-    if (/^\s*stop\s*$/i.test(text)) { delete state.whatsapp[from]; save(); return 'FarmaScudo è stato disattivato su questo numero. Per riattivarlo usa l\'app. 👋'; }
+    if (/^\s*stop\s*$/i.test(text)) {
+      if (!link_) return `FarmaScudo non è attivo in questa chat. Per attivarlo usa l'app FarmaScudo e tocca *Attiva su ${chName}*.`;
+      delete state.whatsapp[from]; save();
+      return `FarmaScudo è stato disattivato su ${chName === 'Telegram' ? 'questa chat' : 'questo numero'}. Per riattivarlo usa l'app. 👋`;
+    }
     if (!link_) return `👋 Questo è il servizio FarmaScudo. Per usarlo, collega prima il telefono dall'app FarmaScudo e tocca *Attiva su ${chName}*.`;
+    // Messaggio vuoto (/start, /help): breve aiuto invece di un verdetto. L'anteprima dell'app con testo letto (kind) prosegue.
+    if (type === 'text' && !kind && !text.trim()) return 'Ciao! 👋 Mandami uno *screenshot*, una *foto della confezione*, un *video*, un *link* o il *testo* di un annuncio: ti dico subito se è sicuro.';
     if (!['text', 'image', 'video'].includes(type)) return 'Mandami uno screenshot, una foto della confezione, un video, un link o un testo. 🙏';
     const img = image || (imageId ? await media(imageId).catch(() => null) : null);
     const vid = video || (videoId ? await media(videoId).catch(() => null) : null);
@@ -157,7 +180,7 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
     // Testo già letto sul telefono (anteprima nell'app): stessa analisi di screenshot e video
     const { rep, reply } = kind === 'video' || kind === 'image'
       ? await (async () => { const ctx = F.inferContext(text); const pol = policyFor(link_.member); const r = REPORT.build({ text, url: ctx.url, channel: ctx.channel, kind: kind === 'video' ? 'video' : ctx.kind || 'message', partial: true }, pol);
-          r._ad = { title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || (kind === 'video' ? 'Video' : 'Screenshot'), text, url: ctx.url, kind: r.kind }; return { rep: r, reply: formatReply(r) }; })()
+          r._ad = { title: text.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || (kind === 'video' ? 'Video' : 'Screenshot'), text, url: ctx.url, kind: r.kind }; applyPolicy(r, pol); return { rep: r, reply: formatReply(r) }; })()
       : await analyze({ text, image: img, video: vid }, link_);
     if (rep && rep.pharma) onEvent({ device: link_.device, member: link_.member, ad: { ...rep._ad, source: link_.preview ? 'Anteprima del canale' : chName }, rep });
     return reply;

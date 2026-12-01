@@ -32,17 +32,31 @@ class Prefs(ctx: Context) {
 
 /** Chiamate al centro di controllo (JSON, con il token del dispositivo). */
 object Hub {
-    fun call(base: String, path: String, token: String, body: String? = null, timeoutMs: Int = 5000): JSONObject? = try {
+    /** Risposta lenta del centro (collegato, ma la pagina del sito da controllare tarda): non vuol dire centro spento. */
+    class Slow(e: Exception) : java.io.IOException(e)
+
+    /**
+     * Come call(), ma distingue i guasti: IOException se il centro non si raggiunge, Slow se risponde tardi,
+     * null se risponde con un errore.
+     */
+    fun callOrThrow(base: String, path: String, token: String, body: String? = null, connectMs: Int = 5000, readMs: Int = 5000): JSONObject? {
         val c = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
-        c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
+        c.connectTimeout = connectMs; c.readTimeout = readMs
         c.setRequestProperty("Content-Type", "application/json")
         if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
-        if (body != null) { c.requestMethod = "POST"; c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
-        val ok = c.responseCode in 200..299
-        val text = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-        c.disconnect()
-        if (ok) JSONObject(text) else null
-    } catch (e: Exception) { null }
+        if (body != null) { c.requestMethod = "POST"; c.doOutput = true }
+        c.connect() // qui fallisce se il centro è spento o irraggiungibile
+        try {
+            if (body != null) c.outputStream.use { it.write(body.toByteArray()) }
+            val ok = c.responseCode in 200..299
+            val text = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            return if (ok) runCatching { JSONObject(text) }.getOrNull() else null
+        } catch (e: java.net.SocketTimeoutException) { throw Slow(e) }
+        finally { c.disconnect() }
+    }
+
+    fun call(base: String, path: String, token: String, body: String? = null, timeoutMs: Int = 5000): JSONObject? =
+        try { callOrThrow(base, path, token, body, timeoutMs, timeoutMs) } catch (e: Exception) { null }
 
     fun reachable(base: String): Boolean = base.isNotBlank() && call(base, "/api/hello", "", null, 2500)?.optString("app") == "farmascudo-hub"
 }

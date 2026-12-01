@@ -73,4 +73,13 @@ class DnsTest {
         assertEquals(0x12, ans[0].toInt()); assertEquals(0, ans[3].toInt() and 0x0F)
         assertTrue(((ans[6].toInt() and 0xFF) shl 8 or (ans[7].toInt() and 0xFF)) > 0) // almeno una risposta
     }
+
+    @Test fun truncatedFlag() {
+        val r = query("a.it"); r[2] = (0x80 or 0x02).toByte()
+        assertTrue(Dns.truncated(r))
+        r[2] = 0x80.toByte(); assertFalse(Dns.truncated(r))
+        assertFalse(Dns.truncated(ByteArray(5)))
+        // la risposta "bloccato" non è mai troncata, anche se la richiesta aveva il bit TC
+        val q = query("a.it"); q[2] = 0x03; assertFalse(Dns.truncated(Dns.blocked(q)))
+    }
 }

@@ -34,14 +34,16 @@ export function startTelegram({ incoming, log = () => {} }) {
           const m = up.message; if (!m) continue;
           const from = 'tg-' + m.chat.id;
           const start = (m.text || '').match(/^\/start\s+([A-Za-z0-9]{6})/);
-          const text = start ? `ATTIVA ${start[1]}` : /^\/stop/.test(m.text || '') ? 'STOP' : (m.text || m.caption || '').replace(/^\/start\s*$/, '');
+          // /start senza codice e /help → testo vuoto: il bot risponde con un breve aiuto
+          const text = start ? `ATTIVA ${start[1]}` : /^\/stop\b/i.test(m.text || '') ? 'STOP' : /^\/(help|aiuto)\b/i.test(m.text || '') ? '' : (m.text || m.caption || '').replace(/^\/start(@\w+)?\s*$/, '');
           const photo = m.photo ? m.photo[m.photo.length - 1].file_id : m.document?.mime_type?.startsWith('image/') ? m.document.file_id : null;
           const video = m.video?.file_id || m.video_note?.file_id || (m.document?.mime_type?.startsWith('video/') ? m.document.file_id : null);
           api('sendChatAction', { chat_id: m.chat.id, action: 'typing' }).catch(() => {});
           const img = photo ? await download(photo).catch(() => null) : null, vid = video ? await download(video).catch(() => null) : null;
           const reply = (photo && !img) || (video && !vid)
             ? 'Non sono riuscito a scaricare il file 🙏 Riprova, oppure mandami uno screenshot più leggero o il testo dell\'annuncio.'
-            : await incoming({ from, text, type: video ? 'video' : photo ? 'image' : 'text', image: img, video: vid })
+            // sticker, vocali, posizioni…: tipo 'other' → il bot spiega cosa può controllare
+            : await incoming({ from, text, type: video ? 'video' : photo ? 'image' : (m.text || m.caption) ? 'text' : 'other', image: img, video: vid })
             .catch(() => 'Si è verificato un problema. Riprova tra poco. 🙏');
           await api('sendMessage', { chat_id: m.chat.id, text: toHtml(reply), parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => {});
         }

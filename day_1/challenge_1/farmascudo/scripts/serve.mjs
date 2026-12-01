@@ -157,8 +157,10 @@ ${[['com.google.Chrome', 'chrome'], ['com.microsoft.Edge', 'edge']].map(([d, n])
 
 const clients = new Set();
 // Chi amministra o riceve gli avvisi vede tutto; ogni altro dispositivo solo i propri eventi.
+// Un dispositivo scollegato (o tolto dal gruppo, o dopo un azzeramento) perde subito il flusso aperto.
 function broadcast(type, data) {
   for (const c of clients) {
+    if (!state.devices.includes(c.dev)) { clients.delete(c); try { c.res.end(); } catch { /* già chiusa */ } continue; }
     if (type === 'event' && !canWatch(c.dev) && data.deviceId !== c.dev.id) continue;
     c.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
@@ -208,11 +210,17 @@ function newDevice(b, member) {
   broadcast('devices', {});
   return dev;
 }
+// Contatori dei dispositivi: solo numeri (un valore strano non deve rompere gli eventi successivi)
+const STATS = ['scanned', 'blocked', 'warned', 'misleading'];
+const cleanStats = o => Object.fromEntries(STATS.map(k => [k, Math.min(1e9, Math.max(0, Math.floor(+o?.[k] || 0)))]));
+const statsOf = dev => (dev.stats && typeof dev.stats === 'object' && STATS.every(k => Number.isFinite(dev.stats[k])) ? dev.stats : (dev.stats = cleanStats(dev.stats)));
 const domains = l => [...new Set((Array.isArray(l) ? l : []).map(d => String(d).toLowerCase().trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(d => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)))].slice(0, 500);
+// Persone del gruppo: solo con un identificativo valido e senza doppioni
+const validMembers = l => (Array.isArray(l) ? l : []).filter((m, i, a) => m && /^[\w-]{1,20}$/.test(String(m.id)) && a.findIndex(x => x && String(x.id) === String(m.id)) === i);
 const sanitizeGroup = g => ({
   allow: domains(g.allow), block: domains(g.block),
   mode: ['personal', 'family', 'org'].includes(g.mode) ? g.mode : 'personal', name: String(g.name || '').slice(0, 80),
-  members: (g.members || []).slice(0, 200).map(m => ({ id: String(m.id).slice(0, 20), name: String(m.name || '').slice(0, 60), age: m.age, role: ['admin', 'guardian', 'member'].includes(m.role) ? m.role : 'member',
+  members: validMembers(g.members).slice(0, 200).map(m => ({ id: String(m.id), name: String(m.name || '').slice(0, 60), age: m.age, role: ['admin', 'guardian', 'member'].includes(m.role) ? m.role : 'member',
     color: String(m.color || '').slice(0, 9), policy: m.policy, unlock: m.unlock, notifyDanger: !!m.notifyDanger, notifyWarning: !!m.notifyWarning, simple: !!m.simple, share: !!m.share,
     contacts: m.contacts, phone: String(m.phone || '').slice(0, 30) })),
 });
@@ -231,7 +239,8 @@ function learn(ev, { page = false, verified = false } = {}) {
   const commit = () => { if (state.learned.includes(host)) return; state.learned.push(host); F.addToBlocklist([host]); save(); broadcast('blocklist', { add: [host] }); };
   if (verified) return commit();
   // Segnalazione da un dispositivo: il centro riapre il sito e decide da solo (con prove di vendita illegale)
-  sites.decide(host).then(d => { if (d.block) commit(); }).catch(() => {});
+  // (anche se il nome del sito non sembra di una farmacia: la pagina intera è già risultata pericolosa)
+  sites.decide(host, { inspect: true }).then(d => { if (d.block && !d.admin) commit(); }).catch(() => {});
 }
 
 // Evento creato da un canale (WhatsApp): stesse regole di privacy degli altri dispositivi
@@ -344,7 +353,7 @@ async function api(req, res, url) {
     if (path === '/api/site-check' && req.method === 'POST') {
       const b = await body(req);
       const d = await sites.decide(String(b.host || ''));
-      if (d.block) proxyBlocked({ host: d.host, reasons: d.reasons, product: d.product, known: d.known, device: dev, ip: 'vpn-' + dev.id, via: 'protezione del telefono' });
+      if (d.block) proxyBlocked({ host: d.host, reasons: d.reasons, product: d.product, known: d.known, admin: d.admin, device: dev, ip: 'vpn-' + dev.id, via: 'protezione del telefono' });
       return json(res, 200, { block: !!d.block, host: d.host, reasons: (d.reasons || []).slice(0, 4) });
     }
 
@@ -368,6 +377,8 @@ async function api(req, res, url) {
       if (!canAdmin(dev)) return json(res, 403, { error: 'Solo chi amministra può cambiare le regole' });
       const g = sanitizeGroup(await body(req));
       if (!g.members.some(m => m.role === 'admin')) return json(res, 400, { error: 'Serve almeno un amministratore' });
+      // Chi salva deve restare amministratore: altrimenti nessun dispositivo potrebbe più gestire il centro
+      if (!g.members.some(m => m.id === dev.member && m.role === 'admin')) return json(res, 400, { error: 'Non puoi togliere te stesso dagli amministratori: chiedi a un altro amministratore di farlo.' });
       state.group = g;
       state.devices = state.devices.filter(d => memberOf(d.member));
       dropChannels(); save(); broadcast('group', {});
@@ -391,7 +402,7 @@ async function api(req, res, url) {
     }
     if (path === '/api/heartbeat' && req.method === 'POST') {
       const b = await body(req);
-      if (b.stats) dev.stats = b.stats;
+      if (b.stats && typeof b.stats === 'object') dev.stats = cleanStats(b.stats);
       save();
       return json(res, 200, { policy: policyFor(dev.member), blocklist: F.blocklist });
     }
@@ -405,8 +416,9 @@ async function api(req, res, url) {
       const result = { level: r.level, score: r.score, kind: r.kind, verdict: String(r.verdict || ''), reasons: (r.reasons || []).slice(0, 5).map(String), product: r.product ? String(r.product).slice(0, 300) : '' };
       const ev = { id: randomBytes(6).toString('hex'), time: Date.now(), deviceId: dev.id, member: dev.member, shared, ad: shared ? ad : { ...ad, title: '', text: '', url: ad.kind === 'web' ? ad.url : '' }, result };
       state.events = [ev, ...state.events].slice(0, 500);
-      if (result.level === 'danger') dev.stats.blocked++; else if (result.level === 'warning') dev.stats.warned++;
-      dev.stats.scanned++;
+      const s = statsOf(dev);
+      if (result.level === 'danger') s.blocked++; else if (result.level === 'warning') s.warned++;
+      s.scanned++;
       // la lista nera impara solo dal servizio di sistema (analisi della pagina intera fatta dall'estensione)
       learn({ ad, result }, { page: b.ad?.page === true && dev.type === 'agent' });
       save();
@@ -466,27 +478,30 @@ async function handler(req, res) {
   let p;
   try { p = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, ''); } catch { res.writeHead(400); return res.end(); }
   if (p === '/') { res.writeHead(302, { Location: '/app/' }); return res.end(); }
-  if (/^\/(hub-data|node_modules|\.git)/.test(p)) { res.writeHead(404); return res.end(); }
+  // Solo le cartelle pubbliche: l'app, le pagine di prova e l'estensione (caricata anche dalle pagine di prova).
+  // Mai il resto del progetto (dati del centro, programmi, file di compilazione con percorsi del computer).
+  if (!/^[/\\](app|demo|extension)([/\\]|$)/.test(p) || /(^|[/\\])(\.|_metadata([/\\]|$))/.test(p)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Non trovato'); }
   let f = join(ROOT, p);
   if (!f.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
   try {
     if ((await stat(f)).isDirectory()) f = join(f, 'index.html');
+    const data = await readFile(f); // prima si legge, poi si risponde (una cartella senza index.html dà 404)
     res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream' });
-    res.end(await readFile(f));
-  } catch { res.writeHead(404); res.end('Non trovato'); }
+    res.end(data);
+  } catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Non trovato'); }
 }
 
 // Blocco dal proxy dei telefoni: evento per l'app (dispositivo e chi amministra) e lista nera del gruppo
 const recent = new Map();
-function proxyBlocked({ host, reasons, product, known, device, ip, via = 'rete di casa' }) {
+function proxyBlocked({ host, reasons, product, known, admin, device, ip, via = 'rete di casa' }) {
   const k = host + '|' + ip;
   if (recent.get(k) > Date.now() - 120e3) return; // i browser ripetono le richieste: un solo avviso ogni 2 minuti
   recent.set(k, Date.now());
   const ev = { id: randomBytes(6).toString('hex'), time: Date.now(), deviceId: device?.id || null, member: device?.member || null, shared: true,
     ad: { title: host, text: '', url: `https://${host}/`, channel: 'web', kind: 'web', source: `${device?.name || 'Telefono'} · ${via}` },
-    result: { level: 'danger', score: 100, kind: 'web', verdict: 'Pericoloso: bloccato', reasons: reasons.slice(0, 5), product: product ? `${product.actual}${product.consistent ? '' : ': ' + product.issues[0]}` : '' } };
+    result: { level: 'danger', score: 100, kind: 'web', verdict: admin ? 'Bloccato da chi amministra' : 'Pericoloso: bloccato', reasons: reasons.slice(0, 5), product: product ? `${product.actual}${product.consistent ? '' : ': ' + product.issues[0]}` : '' } };
   state.events = [ev, ...state.events].slice(0, 500);
-  if (device) { device.stats.blocked++; device.stats.scanned++; }
+  if (device) { const s = statsOf(device); s.blocked++; s.scanned++; }
   if (!known) learn({ ad: ev.ad, result: ev.result }, { page: true, verified: true });
   save();
   broadcast('event', ev);
