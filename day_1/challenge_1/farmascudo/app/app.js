@@ -167,7 +167,7 @@
     const opts = { policy: m?.policy || 'standard' };
     if (st.adv.custom) opts.thresholds = { block: st.adv.block_t, warn: st.adv.warn_t };
     const host = F.hostOf(ad.url || '');
-    const allow = [...st.adv.allow.split(/[\s,]+/), ...(G()?.allow || [])].filter(Boolean);
+    const allow = [...st.adv.allow.split(/[\s,]+/), ...(G()?.allow || st.policy?.allow || [])].filter(Boolean);
     const r = F.analyze(ad, opts);
     if (host && allow.some(a => host === a || host.endsWith('.' + a))) { r.level = 'safe'; r.action = 'allow'; r.verdict = 'Sito consentito da te'; }
     return r;
@@ -185,15 +185,21 @@
     const item = addItem(ad, r);
     // Il controllo fatto a mano entra nel registro del gruppo (con le regole di privacy della persona)
     if (st.dev && r.pharma) hubFetch('/api/events', { method: 'POST', body: JSON.stringify({ ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: r.kind, source: 'Controllo manuale · ' + (ad.source || '') },
-      result: { level: r.level, score: r.score, kind: r.kind, verdict: r.verdict, reasons: r.signals.slice(0, 5).map(s => s.label), product: r.inspection?.summary || '' } }) }).catch(() => {});
+      result: { level: r.level, score: r.score, kind: r.kind, verdict: r.verdict, reasons: r.signals.slice(0, 5).map(s => s.label), product: r.inspection?.summary || '' } }) }).then(j => { if (j?.id) item.evId = j.id; }).catch(() => {});
     return item;
   }
   function itemFromEvent(e) {
     if (st.feed.some(f => f.evId === e.id)) return null;
+    // Il proprio controllo manuale rimandato dal centro: c'è già nel registro
+    if (e.deviceId === st.dev?.id && /^Controllo manuale/.test(e.ad?.source || '')) {
+      const mine = st.feed.find(f => !f.remote && !f.evId && (f.ad.text || '') === (e.ad.text || '') && (f.ad.url || '') === (e.ad.url || ''));
+      if (mine) { mine.evId = e.id; return null; }
+    }
     let item;
     if (e.ad.text || e.ad.url) {
       const r = analyzeFor({ ...e.ad }, memberOf(e.member));
-      if (!e.ad.text && e.result) Object.assign(r, { level: e.result.level, score: e.result.score, verdict: e.result.verdict });
+      // L'esito del dispositivo che ha visto il contenuto prevale (le regole di quella persona, il testo completo)
+      if (e.result?.level) Object.assign(r, { level: e.result.level, score: e.result.score ?? r.score, verdict: e.result.verdict || r.verdict, action: e.result.level === 'danger' ? 'block' : e.result.level === 'warning' ? 'warn' : 'allow' });
       item = addItem(e.ad, r, { member: e.member, device: e.deviceId, time: new Date(e.time), remote: true });
       if (!e.ad.text) item.r.signals = (e.result.reasons || []).map(l => ({ id: 'remote', label: l, detail: '', w: 0, source: { label: 'FarmaScudo', url: '#' } }));
     } else {
@@ -299,7 +305,7 @@
     if (!String(text || '').trim()) return;
     speakState(btn, true);
     const gen = speakGen;
-    if (NATIVE) { speakMode = 'native'; NATIVE.speak(String(text), st.settings.simple ? .92 : 1); window.FSNative.onSpeakEnd = () => { speakMode = null; speakState(btn, false); }; return; }
+    if (NATIVE) { speakMode = 'native'; NATIVE.speak(String(text), st.settings.simple ? .92 : 1); window.FSNative.onSpeakEnd = why => { speakMode = null; speakState(btn, false); if (why === 'unavailable') notice('La lettura ad alta voce non è disponibile: installa o attiva la sintesi vocale del telefono (Impostazioni → Accessibilità → Sintesi vocale).'); }; return; }
     speakMode = 'wait';
     const voices = await browserVoices();
     if (gen !== speakGen) return;
@@ -386,11 +392,12 @@
   V.home = () => {
     const m = me();
     const ok = protectionOk();
+    const canDo = NATIVE || !mobile() || st.hub.proxy;
     return `${topbar(`Ciao${m.name && m.name !== 'Tu' ? ' ' + esc(m.name) : ''}!`, new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}
-    <section class="hero ${ok ? '' : 'todo'}" aria-labelledby="hero-t">
+    <section class="hero ${ok || !canDo ? '' : 'todo'}" aria-labelledby="hero-t">
       <div class="shield-wrap" aria-hidden="true"><span class="ring"></span><span class="ring"></span><span class="ring"></span><div class="core">${ic(ok ? 'shieldCheck' : 'shield')}</div></div>
       <div>
-        <h2 id="hero-t" class="hero-t">${ok ? 'Sei protetto' : 'Completa la protezione'}</h2>
+        <h2 id="hero-t" class="hero-t">${ok ? 'Sei protetto' : canDo ? 'Completa la protezione' : 'Controlla prima di comprare'}</h2>
         <p>${ok ? 'FarmaScudo blocca siti, inserzioni, messaggi e video che vendono farmaci in modo illegale e ti spiega perché.'
           : mobile() ? 'Da questo telefono puoi controllare screenshot, foto e video, anche con «Condividi → FarmaScudo» da qualsiasi app.'
             : 'Installa la protezione per bloccare davvero i siti pericolosi: basta un clic.'}</p>
@@ -444,7 +451,7 @@
     return `<button class="feed-item ${f.r.pharma ? f.r.level : ''} ${f.fresh ? 'new' : ''}" data-open="${f.id}">
       ${thumb(f)}
       <span class="fi-body"><span class="t">${esc(titleOf(f))}</span>
-        <span class="meta"><span class="kindtag">${KIND[f.r.kind]?.one || 'Contenuto'}</span>${pi?.issues.length || f.r.productSummary?.includes(':') ? `<span class="badge b-warning">${ic('pill')} Prodotto non conforme</span>` : pi?.products.length ? `<span class="badge b-info">${esc(pi.actualLabel)}</span>` : ''}${managed() && m ? `<span>· ${esc(m.name)}</span>` : ''}<span>· ${ic(devIcon(f.device))} ${esc(devLabel(f.device))}</span><span>· ${ago(f.time)}</span></span></span>
+        <span class="meta">${KIND[f.r.kind] && KIND[f.r.kind].one !== titleOf(f) ? `<span class="kindtag">${KIND[f.r.kind].one}</span>` : ''}${pi?.issues.length || (f.r.productSummary?.includes(':') && !/descritto correttamente/i.test(f.r.productSummary)) ? `<span class="badge b-warning">${ic('pill')} Prodotto non conforme</span>` : pi?.products.length ? `<span class="badge b-info">${esc(pi.actualLabel)}</span>` : ''}${managed() && m ? `<span>· ${esc(m.name)}</span>` : ''}<span>· ${ic(devIcon(f.device))} ${esc(devLabel(f.device))}</span><span>· ${ago(f.time)}</span></span></span>
       <span class="badge ${f.r.pharma ? L.badge : 'b-info'}">${ic(f.r.pharma ? L.icon : 'check')} ${f.r.pharma ? L.label : 'Nessun farmaco'}${f.r.pharma && !st.settings.simple && f.r.score ? ' · ' + f.r.score : ''}</span>
     </button>`;
   }
@@ -465,13 +472,13 @@
 
   /* ------------------------------------------------------- scansione manuale */
   const examples = (inner) => `<details class="examples"><summary class="small">Non hai niente a portata di mano? Prova con un esempio</summary>${inner}</details>`;
-  const WHERE = [['auto', 'Non so / riconoscilo tu'], ['message:whatsapp', 'In una chat (WhatsApp, Telegram…)'], ['message:sms', 'In un SMS'], ['video:tiktok', 'In un video (TikTok, Reels, YouTube)'], ['sponsored:instagram', 'In un\'inserzione sponsorizzata'], ['post:facebook', 'In un post sui social'], ['listing:subito', 'Su un sito di annunci'], ['web:web', 'Su un sito web'], ['email:email', 'In una email']];
+  const WHERE = [['auto', 'Non so'], ['message:whatsapp', 'In una chat (WhatsApp, Telegram…)'], ['message:sms', 'In un SMS'], ['video:tiktok', 'In un video (TikTok, Reels, YouTube)'], ['sponsored:instagram', 'In un\'inserzione sponsorizzata'], ['post:facebook', 'In un post sui social'], ['listing:subito', 'Su un sito di annunci'], ['web:web', 'Su un sito web'], ['email:email', 'In una email']];
   V.scan = () => `${topbar('Controlla', 'Messaggio, inserzione, video, sito o confezione: scopri se è sicuro comprarlo e cos\'è davvero il prodotto')}
     <section class="card check-in" aria-labelledby="in-t">
       <h2 id="in-t" class="sr-only">Cosa vuoi controllare</h2>
       <div class="check-grid">
         <label class="drop" for="ck-file" id="drop">${ic('upload', 'i big-ic')}<b>Carica uno screenshot, una foto o un video</b>
-          <span class="small muted">Oppure trascinalo qui o incollalo con Ctrl+V</span></label>
+          <span class="small muted">${mobile() || NATIVE ? 'Oppure usa «Condividi → FarmaScudo» da qualsiasi app' : 'Oppure trascinalo qui o incollalo con Ctrl+V'}</span></label>
         <input id="ck-file" class="sr-only" type="file" accept="image/*,video/*">
         <div class="stack" style="gap:10px">
           <div><label class="lbl" for="ck-text">Oppure scrivi un testo, un link o il nome del prodotto</label>
@@ -633,7 +640,7 @@
     const ex = $('#main details.examples'); if (ex) ex.open = false;
     $('#ck-out')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
     const a = document.activeElement;
-    if (!a || a === document.body || a.closest('details:not([open])') || !a.isConnected || a.closest('#ck-sugg')) $('#ck-out h2')?.focus({ preventScroll: true });
+    if (!a || !a.closest('#ck-out')) $('#ck-out h2')?.focus({ preventScroll: true });
     announce(`${item.r.verdict}. ${item.r.level === 'danger' ? 'Non comprare e non inviare soldi.' : ''}`, item.r.level === 'danger');
     if (st.settings.speak) speak(spokenSummary(item));
   }
@@ -774,7 +781,7 @@
               ${w.telegram ? `<button class="btn primary big xl" data-act="wa-activate" data-ch="tg">${ic('send')} Attiva su Telegram</button>` : ''}
               ${w.configured ? `<button class="btn ${w.telegram ? '' : 'primary big xl'}" data-act="wa-activate" data-ch="wa">${ic('chat')} Attiva su WhatsApp</button>` : ''}
               <p id="wa-res" class="small" role="status"></p>`
-          : canAdmin() ? `<p class="notice warn">${ic('alert')}<span>Il bot Telegram di FarmaScudo non è ancora configurato. Ci vuole un minuto e funziona in locale, senza HTTPS.</span></p>
+          : canAdmin() && !mobile() && !NATIVE ? `<p class="notice warn">${ic('alert')}<span>Il bot Telegram di FarmaScudo non è ancora configurato. Ci vuole un minuto e funziona in locale, senza HTTPS.</span></p>
               <ol class="small install-steps">
                 <li>In Telegram apri <b>@BotFather</b>, scrivi <span class="kbd">/newbot</span> e scegli un nome (es. «FarmaScudo di Casa»): ricevi un <b>token</b>.</li>
                 <li>Riavvia il centro di controllo con il token: <pre class="cmd" tabindex="0">FS_TG_TOKEN=&lt;token&gt; npm run start:lan</pre></li>
@@ -795,7 +802,7 @@
         <div class="wa-msgs" id="wa-msgs" aria-live="polite">${REGION.wamsgs()}</div>
         <form class="wa-input" id="wa-form">
           <label class="sr-only" for="wa-text">Messaggio</label>
-          <textarea id="wa-text" rows="1" placeholder="Scrivi un testo o incolla un link…"></textarea>
+          <textarea id="wa-text" rows="1" placeholder="Scrivi o incolla…"></textarea>
           <label class="iconbtn" for="wa-img" title="Foto o screenshot">${ic('image')}<span class="sr-only">Invia una foto o uno screenshot</span></label><input id="wa-img" type="file" accept="image/*" class="sr-only">
           <label class="iconbtn" for="wa-vid" title="Video">${ic('video')}<span class="sr-only">Invia un video</span></label><input id="wa-vid" type="file" accept="video/*" class="sr-only">
           <button class="btn primary" type="submit">${ic('send')}<span class="sr-only">Invia</span></button>
@@ -805,16 +812,17 @@
   };
   REGION.wamsgs = () => (st.waChat.length ? st.waChat : [{ me: false, html: 'Ciao! 👋 Mandami uno <b>screenshot</b>, una <b>foto della confezione</b>, un <b>video</b>, un <b>link</b> o il <b>testo</b> di un annuncio: ti dico se è sicuro e cos\'è davvero il prodotto.' }])
     .map(m => `<div class="wa-msg ${m.me ? 'me' : ''}">${m.img ? `<img src="${m.img}" alt="Immagine inviata">` : ''}${m.html}</div>`).join('');
+  const paintWa = () => { const el = $('#wa-msgs'); if (el) { el.innerHTML = REGION.wamsgs(); el.scrollTop = 1e9; } };
   async function waSend(text, kind = 'text', img = null) {
     if (!text.trim()) return;
     st.waChat.push({ me: true, html: kind === 'text' ? esc(text) : kind === 'video' ? '🎬 Video' : '📷 Immagine', img });
     st.waChat.push({ me: false, html: '<span class="wa-typing">FarmaScudo sta controllando…</span>' });
-    $('#wa-msgs').innerHTML = REGION.wamsgs(); $('#wa-msgs').scrollTop = 1e9;
+    paintWa();
     let reply;
-    try { reply = (await hubFetch('/api/whatsapp/preview', { method: 'POST', body: JSON.stringify({ text, kind }) })).reply; }
+    try { reply = (await hubFetch('/api/whatsapp/preview', { method: 'POST', body: JSON.stringify({ text, kind }), timeout: 30000 })).reply || 'Nessuna risposta dal centro di controllo.'; }
     catch (e) { reply = 'Centro di controllo non raggiungibile: ' + e.message; }
     st.waChat[st.waChat.length - 1] = { me: false, html: waFormat(reply) };
-    if ($('#wa-msgs')) { $('#wa-msgs').innerHTML = REGION.wamsgs(); $('#wa-msgs').scrollTop = 1e9; }
+    if ($('#wa-msgs')) { paintWa(); }
     if (st.settings.speak) speak(reply.replace(/[*_]/g, ''));
   }
   async function waMedia(file) {
@@ -822,13 +830,13 @@
     const isVideo = file.type.startsWith('video/');
     let text = '', thumb = null;
     st.waChat.push({ me: false, html: `<span class="wa-typing">Leggo ${isVideo ? 'il video' : 'l\'immagine'} sul telefono…</span>` });
-    $('#wa-msgs').innerHTML = REGION.wamsgs();
+    paintWa();
     try {
       if (isVideo) { const frames = await videoFrames(file, 6); thumb = frames[0].toDataURL('image/jpeg', .5); const lines = new Set(); for (const f of frames) (await ocr(forOcr(f))).text.split('\n').map(x => x.trim()).filter(x => x.length > 2).forEach(x => lines.add(x)); text = [...lines].join('\n'); }
       else { const img = new Image(); img.src = URL.createObjectURL(file); await once(img, 'load'); const c = toCanvas(img); thumb = c.toDataURL('image/jpeg', .5); text = (await ocr(forOcr(c))).text; URL.revokeObjectURL(img.src); }
     } catch { /* OCR non disponibile */ }
     st.waChat.pop();
-    if (!text.trim()) { st.waChat.push({ me: false, html: 'Non riesco a leggere il testo. Prova con un\'immagine più nitida, oppure scrivimi il testo. 🙏' }); $('#wa-msgs').innerHTML = REGION.wamsgs(); return; }
+    if (!text.trim()) { st.waChat.push({ me: false, html: 'Non riesco a leggere il testo. Prova con un\'immagine più nitida, oppure scrivimi il testo. 🙏' }); paintWa(); return; }
     waSend(text, isVideo ? 'video' : 'image', thumb);
   }
   async function waStatus() { if (st.dev && st.hub.ok) { try { st.wa = await hubFetch('/api/whatsapp/status'); } catch { /* offline */ } } }
@@ -1076,7 +1084,7 @@
           <div data-region="layers2">${REGION.layers2()}</div>
           ${(() => { const [k, d] = notifState(); return `<div class="layer"><div style="flex:1"><b class="small">Notifiche</b><div class="tiny" id="notif-d" role="status">${esc(d)}</div></div>
             ${k === 'on' ? `<span class="badge b-safe">${ic('check')} Attive</span><button class="btn sm" data-act="notif-test">${ic('bell')} Prova</button>` : k === 'off' ? `<button class="btn sm" data-act="notif">${ic('bell')} Attiva</button>` : `<span class="badge b-warning">Non attive</span>`}</div>`; })()}
-          <p class="tiny">Il blocco di pubblicità e popup si attiva dal pannello dell'estensione (icona di FarmaScudo nel browser).</p>
+          ${!NATIVE && !mobile() ? '<p class="tiny">Il blocco di pubblicità e popup si attiva dal pannello dell\'estensione (icona di FarmaScudo nel browser).</p>' : ''}
         </section>
         <section class="card stack" aria-labelledby="adv-t">
           <h2 id="adv-t">${ic('sliders')} Configurazione avanzata</h2>
@@ -1116,8 +1124,10 @@
   /** Lista nera condivisa dal centro e siti vietati dal gruppo: valgono anche nei controlli fatti nell'app. */
   async function seedLists() {
     try { const b = await hubFetch('/api/blocklist'); F.addToBlocklist((b.domains || []).filter(d => F.learnable(d))); } catch { /* offline */ }
-    F.addToBlocklist(G()?.block || []);
-    if (G()?.allow?.length) F.removeFromBlocklist(G().allow);
+    F.addToBlocklist(G()?.block || st.policy?.block || []);
+    const allow = G()?.allow || st.policy?.allow || [];
+    if (allow.length) F.removeFromBlocklist(allow);
+    if (NATIVE?.rulesChanged) NATIVE.rulesChanged();
   }
   async function loadLearned() {
     const box = $('#learned'); if (!box) return;
@@ -1234,7 +1244,10 @@
     document.body.style.overflow = html ? 'hidden' : '';
     $('.shell').inert = !!html; $('#tabbar').inert = !!html;
     if (html) (($('#layer h1[tabindex]')) || $('#layer [autofocus]') || $('#layer input, #layer button, #layer a'))?.focus();
-    else { refresh(); lastFocus?.focus?.(); lastFocus = null; stopSpeak(); }
+    else {
+      const sel = lastFocus?.dataset?.open ? `[data-open="${lastFocus.dataset.open}"]` : lastFocus?.id ? '#' + CSS.escape(lastFocus.id) : null;
+      refresh(); ((lastFocus?.isConnected && lastFocus) || (sel && $(sel)) || $('#main h1'))?.focus(); lastFocus = null; stopSpeak();
+    }
   }
   let lastToast = 0;
   function toast(item) {
@@ -1279,9 +1292,9 @@
       return;
     }
     const img = new Image(); img.src = URL.createObjectURL(file);
-    await once(img, 'load');
-    await scanImage(img, { label: 'Immagine' });
-    URL.revokeObjectURL(img.src);
+    try { await once(img, 'load'); await scanImage(img, { label: 'Immagine' }); }
+    catch { announce('Immagine non leggibile: prova con uno screenshot JPG o PNG', true); manualFallback('', 'Non riesco ad aprire questa immagine (formato non supportato, ad esempio HEIC): prova con uno screenshot JPG o PNG, oppure'); }
+    finally { URL.revokeObjectURL(img.src); }
   }
 
   document.addEventListener('click', async e => {
@@ -1337,25 +1350,27 @@
         try { await hubFetch('/api/learned/' + encodeURIComponent(d.host), { method: 'DELETE' }); F.removeFromBlocklist([d.host]); await loadMe(); announce(d.host + ' consentito'); loadLearned(); } catch (err) { announce(err.message, true); }
         return;
       }
-      case 'native-forget': store.set('device', null); NATIVE.setDevice(''); NATIVE.forget(); return;
+      case 'native-forget': if (st.dev) await hubFetch('/api/devices/' + st.dev.id, { method: 'DELETE' }).catch(() => {}); store.set('device', null); NATIVE.setDevice(''); NATIVE.forget(); return;
       case 'add-member': return editMember(null);
       case 'del-member': { G().members = G().members.filter(m => m.id !== d.id); await saveGroup(); await loadDevices(); layer(''); return render(); }
-      case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') render(); });
+      case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') { render(); $('#main [data-act=game]')?.focus(); } });
       case 'install': return NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide();
       case 'vpn': return protectPhone();
       case 'vpn-off': NATIVE.unprotect(); return;
       case 'vpn-always': NATIVE.alwaysOn(); return;
       case 'native-hub': return nativeConnect();
       case 'wa-activate': {
+        if (t.disabled) return; t.disabled = true;
+        const say = m => { const el = $('#wa-res'); if (el) el.textContent = m; };
         try {
           const r = await hubFetch('/api/whatsapp/link', { method: 'POST', body: '{}' });
           const url = t.dataset.ch === 'tg' ? r.tg : r.url;
-          if (!url) { $('#wa-res').textContent = 'Canale non configurato.'; return; }
+          if (!url) { say('Canale non configurato.'); return; }
           window.open(url, '_blank');
-          $('#wa-res').textContent = t.dataset.ch === 'tg' ? 'Si è aperto Telegram: premi Avvia. Attendo la conferma…' : 'Si è aperto WhatsApp: premi Invia. Attendo la conferma…';
-          for (let i = 0; i < 60 && !(st.wa && st.wa.linked); i++) { await sleep(2000); await waStatus(); }
+          say(t.dataset.ch === 'tg' ? 'Si è aperto Telegram: premi Avvia. Attendo la conferma…' : 'Si è aperto WhatsApp: premi Invia. Attendo la conferma…');
+          for (let i = 0; i < 60 && !st.wa?.linked && st.route === 'whatsapp'; i++) { await sleep(2000); await waStatus(); }
           if (st.wa?.linked) { announce('Canale FarmaScudo attivo'); render(); }
-        } catch (err) { $('#wa-res').textContent = err.message; }
+        } catch (err) { say(err.message); } finally { t.disabled = false; }
         return;
       }
       case 'install-other': return installGuide(d.member, true);
@@ -1510,9 +1525,9 @@
     if (pairCode || configured) {
       body = `<h1 id="onb-t" tabindex="-1">Collega questo ${mobile() ? 'telefono' : 'dispositivo'}</h1>
         <p>${configured ? 'La protezione è gestita da un centro di controllo. ' : ''}Inserisci il codice di 6 cifre che vedi nell'app di chi amministra (Persone → Collega).</p>${a11y}
-        <form id="pair-form" class="pair-form"><label class="sr-only" for="pair-code">Codice di collegamento</label>
+        <form id="pair-form" class="pair-form"><label class="lbl" for="pair-code">Codice di 6 cifre</label>
           <input id="pair-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="\\d{3} ?\\d{3}" value="${esc(pairCode || '')}" placeholder="123 456" required>
-          <label class="sr-only" for="pair-name">Nome del dispositivo</label><input id="pair-name" type="text" value="${esc(deviceName())}">
+          <label class="lbl" for="pair-name">Nome di questo ${mobile() ? 'telefono' : 'dispositivo'} (puoi cambiarlo)</label><input id="pair-name" type="text" autocomplete="off" value="${esc(deviceName())}">
           <button class="btn primary big xl" type="submit">${ic('link')} Collega</button></form>
         <p id="pair-err" class="small" role="alert"></p>
         ${detectOS() === 'android' && !NATIVE && st.hub.apk ? `<p class="small">Hai l'app FarmaScudo? Protegge tutto il telefono, anche fuori casa.</p>
@@ -1652,12 +1667,12 @@
     const done = protectionOk();
     $('#onb-ic').innerHTML = ic(done ? 'shieldCheck' : 'shield');
     $('#onb-t').textContent = done ? 'Fatto! Sei protetto' : 'Quasi fatto';
-    $('#onb-p').textContent = done ? (mobile() ? 'Usa "Condividi → FarmaScudo" per controllare quello che ricevi.' : 'Da adesso blocchiamo le offerte illegali di farmaci.') : 'Manca l\'ultimo passo per bloccare davvero la navigazione: installa l\'estensione e il servizio di sistema.';
+    $('#onb-p').textContent = done ? (mobile() ? 'Usa "Condividi → FarmaScudo" per controllare quello che ricevi.' : 'Da adesso blocchiamo le offerte illegali di farmaci.') : NATIVE ? 'Manca l\'ultimo passo: tocca «Proteggi questo telefono» e conferma la richiesta di Android.' : mobile() ? (st.hub.proxy ? 'Manca l\'ultimo passo: attiva la protezione del browser, ti guidiamo noi.' : 'Puoi già controllare screenshot, foto e messaggi con «Condividi → FarmaScudo».') : 'Manca l\'ultimo passo per bloccare davvero la navigazione: installa l\'estensione e il servizio di sistema.';
     box.insertAdjacentHTML('beforeend', `<div class="row wrap" style="justify-content:center">${!done && (NATIVE || !mobile() || st.hub.proxy) ? `<button class="btn primary big" id="onb-install">${ic(NATIVE ? 'shieldCheck' : 'download')} ${NATIVE ? 'Proteggi questo telefono' : mobile() ? 'Attiva la protezione del browser' : 'Installa la protezione'}</button>` : ''}<button class="btn ${done ? 'primary big xl' : 'ghost light-ghost'}" id="onb-go">${ic('check')} ${done ? 'Inizia' : 'Lo faccio dopo'}</button></div>`);
-    $(done ? '#onb-go' : '#onb-install').focus();
+    (done ? $('#onb-go') : ($('#onb-install') || $('#onb-go')))?.focus();
     if (st.settings.speak) speak($('#onb-t').textContent + '. ' + $('#onb-p').textContent);
     const start = NATIVE ? 'scan' : 'home';
-    const finish = () => { history.replaceState(null, '', location.pathname + '#' + start); st.route = start; layer(''); render(); connectStream(); };
+    const finish = () => { history.replaceState(null, '', location.pathname + '#' + start); st.route = start; layer(''); render(); connectStream(); st.booted = true; if (NATIVE) for (const m of window.FSNativeQueue.splice(0)) window.FSNativeReceive(m); };
     $('#onb-go').onclick = finish;
     if (mobile() && (st.hub.whatsapp || st.hub.telegram) && !st.wa?.linked) { box.insertAdjacentHTML('beforeend', `<button class="btn ghost light-ghost" id="onb-wa">${ic('chat')} Attiva FarmaScudo su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}</button>`); $('#onb-wa').onclick = () => { finish(); go('whatsapp'); }; }
     $('#onb-install')?.addEventListener('click', () => { finish(); NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide(); });
@@ -1681,7 +1696,11 @@
   if (NATIVE) {
     window.FSNative = window.FSNative || {};
     // Contenuti condivisi da altre app (testo, foto, video) e tasto Indietro di Android
+    // Contenuti condivisi mentre l'app si avvia: messi in coda e controllati appena l'app è pronta
+    window.FSNativeQueue = [];
+    window.FSNative.onProtection = sState => { st.vpn = sState; if (st.booted) { refresh(); const l2 = $('[data-region="layers2"]'); if (l2) l2.innerHTML = REGION.layers2(); } };
     window.FSNativeReceive = async m => {
+      if (!st.booted || $('.onb')) { window.FSNativeQueue.push(m); return; }
       if (m.text) { go('scan', false); $('#ck-text').value = m.text; return runCheck(); }
       if (m.file) { try { const b = await (await fetch(m.file)).blob(); readFile(new File([b], m.name || 'condiviso', { type: m.mime || b.type })); } catch { announce('Contenuto condiviso non leggibile', true); } }
     };
@@ -1706,6 +1725,8 @@
     if (q.has('pair') && st.hub.ok && !st.dev) return onboarding(q.get('pair').replace(/(\d{3})(\d{3})/, '$1 $2'));
     if (!st.dev && st.hub.ok) return onboarding();
     if (NATIVE && !NATIVE.hub()) nativeConnect();
+    st.booted = true;
+    if (NATIVE) for (const m of window.FSNativeQueue.splice(0)) window.FSNativeReceive(m);
     if (!st.hub.ok) announce('Centro di controllo non raggiungibile: puoi comunque controllare contenuti e prodotti.');
     connectStream();
     sharedContent();

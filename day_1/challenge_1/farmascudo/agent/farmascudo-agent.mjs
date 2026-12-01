@@ -112,7 +112,8 @@ async function syncHosts() {
   if (!argv.includes('--hosts')) return;
   try {
     const cur = await readFile(HOSTS_FILE, 'utf8');
-    const clean = cur.replace(new RegExp(`\\n?${MARK_A}[\\s\\S]*?${MARK_B}\\n?`), '\n').replace(/\n+$/, '\n');
+    const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const clean = cur.replace(new RegExp(`\\n?${reEsc(MARK_A)}[\\s\\S]*?${reEsc(MARK_B)}\\n?`, 'g'), '\n').replace(/\n+$/, '\n');
     const lines = [...new Set(F.blocklist)].filter(d => !allowed(d)).flatMap(d => [`0.0.0.0 ${d}`, `0.0.0.0 www.${d}`]);
     const next = `${clean}${MARK_A}\n${lines.join('\n')}\n${MARK_B}\n`;
     if (next !== cur) await writeFile(HOSTS_FILE, next);
@@ -139,8 +140,9 @@ async function register(code = opt('code')) {
   try {
     const r = await hub('/api/devices/register', { code: String(code), name: conf.name, os: OS, type: 'agent', version: VERSION });
     Object.assign(conf, { id: r.device.id, token: r.device.token, policy: r.policy });
-    conf.blocklist = [...new Set([...conf.blocklist, ...r.blocklist])];
-    F.addToBlocklist(r.blocklist);
+    const rb = (r.blocklist || []).filter(d => F.learnable(d) && !allowed(d));
+    conf.blocklist = [...new Set([...conf.blocklist, ...rb])];
+    F.addToBlocklist(rb);
     await saveConf();
     log(`Collegato al centro di controllo ${conf.hub}${r.policy.name ? ' · protegge ' + r.policy.name : ''} · protezione ${F.POLICIES[r.policy.policy]?.label.toLowerCase() || 'standard'}`);
     return true;
@@ -154,7 +156,12 @@ async function heartbeat() {
     // Siti consentiti da chi amministra (anche quelli tolti dalla lista nera per errore): via dalla lista di questo computer
     const rm = conf.blocklist.filter(allowed);
     if (rm.length) { conf.blocklist = conf.blocklist.filter(h => !allowed(h)); F.removeFromBlocklist(rm); log(`Tolti dalla lista nera: ${rm.join(', ')}`); syncHosts(); }
-    if (r.policy.block?.length) { const nb = r.policy.block.filter(d => !conf.blocklist.includes(d)); if (nb.length) { conf.blocklist.push(...nb); F.addToBlocklist(nb); syncHosts(); } }
+    // "Siti sempre bloccati" del gruppo: lista a parte, sostituita a ogni aggiornamento (un sito tolto torna navigabile)
+    const gb = r.policy.block || [], old = conf.groupBlock || [];
+    const gone = old.filter(d => !gb.includes(d) && !conf.blocklist.includes(d));
+    if (gone.length) F.removeFromBlocklist(gone);
+    F.addToBlocklist(gb);
+    if (gone.length || gb.some(d => !old.includes(d))) { conf.groupBlock = gb; syncHosts(); }
     const add = r.blocklist.filter(d => F.learnable(d) && !allowed(d) && !conf.blocklist.includes(d));
     if (add.length) { conf.blocklist.push(...add); F.addToBlocklist(add); log(`Lista nera condivisa: +${add.length} siti`); syncHosts(); }
     await saveConf();
@@ -198,7 +205,10 @@ function originAllowed(o) {
   try { return !!conf.hub && new URL(conf.hub).origin === o; } catch { return false; }
 }
 function api() {
-  createServer(async (req, res) => {
+  createServer((req, res) => apiHandler(req, res).catch(e => { log('API:', e.message); try { res.writeHead(500); res.end('{}'); } catch { /* già chiusa */ } }))
+    .listen(PORT, '127.0.0.1', () => log(`API locale su http://127.0.0.1:${PORT} (estensione del browser e app)`))
+    .on('error', e => log('API locale non avviata:', e.code === 'EADDRINUSE' ? `porta ${PORT} già in uso (è già attivo un altro FarmaScudo?)` : e.message));
+  async function apiHandler(req, res) {
     const origin = req.headers.origin;
     // Access-Control-Allow-Private-Network: permette all'app aperta dall'indirizzo di rete locale di raggiungere il servizio.
     const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', ...(origin && originAllowed(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) };
@@ -234,8 +244,7 @@ function api() {
       catch { return json(400, { error: 'richiesta non valida' }); }
     }
     json(404, {});
-  }).listen(PORT, '127.0.0.1', () => log(`API locale su http://127.0.0.1:${PORT} (estensione del browser e app)`))
-    .on('error', e => log('API locale non avviata:', e.code === 'EADDRINUSE' ? `porta ${PORT} già in uso (è già attivo un altro FarmaScudo?)` : e.message));
+  }
 }
 
 /* --------------------------------------------------------------------- avvio */
@@ -247,6 +256,6 @@ api();
 watchDir(opt('watch') && opt('watch') !== true ? opt('watch') : defaultWatch);
 syncHosts();
 setInterval(heartbeat, 30000); heartbeat();
-setInterval(saveConf, 60000);
+setInterval(() => saveConf().catch(e => log('Salvataggio non riuscito:', e.message)), 60000);
 const stop = async () => { await saveConf(); process.exit(0); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop);

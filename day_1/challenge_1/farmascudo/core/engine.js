@@ -49,7 +49,10 @@
     'propecia': 'Ormonale', 'clomifene': 'Ormonale', 'clomid': 'Ormonale',
     'testosterone': 'Ormone / doping', 'nandrolone': 'Anabolizzante / doping', 'stanozololo': 'Anabolizzante / doping',
     'winstrol': 'Anabolizzante / doping', 'trenbolone': 'Anabolizzante / doping', 'somatropina': 'Ormone della crescita',
-    'hgh': 'Ormone della crescita', 'eritropoietina': 'Doping', 'epo': 'Doping', 'insulina': 'Diabete',
+    'somatropina': 'Ormone della crescita', 'eritropoietina': 'Doping',
+    'clenbuterolo': 'Anabolizzante / doping', 'clenbuterol': 'Anabolizzante / doping', 'oxandrolone': 'Anabolizzante / doping', 'anavar': 'Anabolizzante / doping',
+    'dianabol': 'Anabolizzante / doping', 'metandienone': 'Anabolizzante / doping', 'boldenone': 'Anabolizzante / doping', 'deca durabolin': 'Anabolizzante / doping',
+    'sustanon': 'Ormone / doping', 'sibutramina': 'Anoressizzante (ritirato)', 'sibutramine': 'Anoressizzante (ritirato)', 'phentermine': 'Anoressizzante', 'insulina': 'Diabete',
     'metformina': 'Diabete', 'cortisone': 'Corticosteroide', 'prednisone': 'Corticosteroide',
     'warfarin': 'Anticoagulante', 'coumadin': 'Anticoagulante', 'atorvastatina': 'Colesterolo',
     'sertralina': 'Antidepressivo', 'zoloft': 'Antidepressivo', 'prozac': 'Antidepressivo', 'fluoxetina': 'Antidepressivo',
@@ -58,10 +61,12 @@
   // Marchi/generici esteri NON autorizzati in Italia, tipici dei siti illegali.
   const UNAUTHORIZED_BRANDS = ['kamagra', 'cenforce', 'vidalista', 'super p-force', 'super p force', 'filagra',
     'tadacip', 'suhagra', 'malegra', 'fildena', 'apcalis', 'lovegra', 'manforce', 'silagra', 'eriacta',
-    'tadalis', 'zenegra', 'vigora', 'penegra', 'megalis', 'snovitra', 'aurogra', 'duratia', 'poxet'];
+    'tadalis', 'zenegra', 'vigora', 'penegra', 'megalis', 'snovitra', 'aurogra', 'duratia', 'poxet',
+    // Dimagranti "naturali" adulterati con sibutramina (allerte Ministero della Salute / FDA)
+    'lida daidaihua', 'meizitang', 'fruta planta', 'botanical slimming'];
 
   const RULES = [
-    { id: 'no_prescription', w: 35, re: /senza\s+(ricetta|prescrizione)|no\s+(ricetta|prescrizione)|without\s+prescription|no\s+prescription|ricetta\s+non\s+(necessaria|richiesta|serve)|non\s+serve\s+(la\s+)?ricetta/i,
+    { id: 'no_prescription', w: 35, re: /senza\s+(ricetta|prescrizione)|\bno\s+(ricetta|prescrizione)|without\s+prescription|\bno\s+prescription|ricetta\s+non\s+(necessaria|richiesta|serve)|non\s+serve\s+(la\s+)?ricetta|(niente|nessuna|zero)\s+(ricetta|prescrizione)(\s+(necessaria|richiesta))?|ricetta\s+non\s+obbligatoria/i,
       label: 'Offre farmaci "senza ricetta"', detail: 'I farmaci con obbligo di prescrizione non possono mai essere venduti online in Italia.', src: 'dlgs' },
     { id: 'payment', w: 22, re: /bitcoin|criptovalut|crypto|usdt|western\s*union|moneygram|ricarica\s*postepay|gift\s*card|buono\s+amazon|carta\s+regalo|paysafecard|pagamento\s+anticipato\s+(su|via)\s+(whatsapp|telegram)/i,
       label: 'Metodo di pagamento non tracciabile', detail: 'Criptovalute, money transfer, ricariche o gift card sono tipici delle truffe: nessuna tutela per chi paga.', src: 'aifa' },
@@ -69,13 +74,13 @@
       label: 'Spedizione "anonima" o dall\'estero', detail: 'Pacchi "discreti" o da Paesi extra-UE servono a eludere i controlli doganali (operazione PANGEA).', src: 'aifa' },
     { id: 'miracle', w: 16, re: /miracol|cura\s+definitiva|guarisce\s+(tutto|in)|risultat[io]\s+garantit|100\s*%\s*(efficace|garantit|natural|sicur)|senza\s+effetti\s+collaterali|perdi\s+\d+\s*kg|dimagrisci\s+\d+|effetto\s+immediato|segreto\s+che\s+i\s+medici/i,
       label: 'Promesse miracolose', detail: 'Nessun farmaco vero promette risultati garantiti o "zero effetti collaterali".', src: 'capsule' },
-    { id: 'urgency', w: 10, re: /ultim[ie]\s+(pezzi|confezioni|\d+)|solo\s+oggi|offerta\s+lampo|scade\s+tra|affrettati|prezzo\s+shock|sconto\s+(del\s+)?[6-9]\d\s*%|-\s?[6-9]\d\s*%|scorte\s+limitate|limited\s+offer/i,
+    { id: 'urgency', w: 10, re: /ultim[ie]\s+(pezzi|confezioni|\d+)|solo\s+oggi|offerta\s+lampo|scade\s+tra|affrettati|prezzo\s+shock|sconto\s+(del\s+)?[6-9]\d\s*%|[6-9]\d\s*%\s+di\s+sconto|-\s?[6-9]\d\s*%|scorte\s+limitate|limited\s+offer/i,
       label: 'Pressione all\'acquisto / sconti irrealistici', detail: 'Urgenza artificiale e sconti enormi servono a non farti ragionare.', src: 'capsule' },
-    { id: 'chat_only', w: 14, re: /(scrivimi|contattami|contatti|ordina|ordini)\s+(solo\s+)?(su|via|in)\s+(whatsapp|telegram|signal|direct|dm|messenger)|t\.me\/|wa\.me\/|chat\.whatsapp/i,
+    { id: 'chat_only', w: 14, re: /(scrivimi|contattami|contatti|ordina|ordini)\s+(solo\s+)?(su|via|in)\s+(whatsapp|telegram|signal|direct|dm|messenger|privato|pvt)|t\.me\/|wa\.me\/|chat\.whatsapp/i,
       label: 'Contatto solo via chat', detail: 'Le farmacie autorizzate vendono dal proprio sito, non tramite chat private.', src: 'min' },
-    { id: 'private_seller', w: 18, re: /(vendo|cedo|regalo|svendo)\s+(\d+\s+)?(confezion|scatol|blister|pastigl|compress|fial|penn[ae])|avanzat[ie]\s+(dalla|da)\s+terapia|non\s+pi[uù]\s+utilizzat|privato\s+vende/i,
+    { id: 'private_seller', w: 18, re: /(vendo|cedo|regalo|svendo)\s+(\d+\s+)?(confezion|scatol|blister|pastigl|compress|fial|penn[ae])|avanzat[ie]\s+(dalla|da)\s+terapia|non\s+pi[uù]\s+utilizzat|privato\s+vende|\b(ho|abbiamo|tengo)\s+(il|la|lo|l'|del|della|dei|delle)?\s*[a-zà-ü]+(\s+generic[oa])?\s+\d+\s*(pillole|compresse|pastiglie|confezioni|scatole|fiale|penne)/i,
       label: 'Vendita di farmaci tra privati', detail: 'Un privato non può vendere medicinali: solo farmacie e parafarmacie autorizzate.', src: 'dlgs' },
-    { id: 'doping', w: 12, re: /anabolizzant|steroid|massa\s+muscolare\s+rapid|ciclo\s+di\s+(steroidi|testosterone)|bodybuilding\s+pharma/i,
+    { id: 'doping', w: 12, re: /anabolizzant|(?<!cortico)steroid(?!e[aoi]?\b|ei\b)|massa\s+muscolare\s+rapid|ciclo\s+di\s+(steroidi|testosterone)|bodybuilding\s+pharma/i,
       label: 'Prodotti dopanti', detail: 'Steroidi e ormoni venduti online sono illegali e spesso contraffatti.', src: 'doping' },
     { id: 'offplatform_cta', w: 12, re: /link\s+(in|nella|nel)\s+(bio|profilo|descrizione)|swipe\s+up|scorri\s+(in\s+)?su|commenta\s+["“«]?\w+["”»]?\s+(per|e\s+ti)|scrivimi\s+in\s+(dm|direct|privato)|(usa\s+il\s+)?codice\s+sconto|tocca\s+il\s+link|clicca\s+(sul|il)\s+link\s+(qui\s+)?sotto/i,
       label: 'Invito a comprare fuori dalla piattaforma', detail: 'Video e post che rimandano a "link in bio", messaggi privati o codici sconto portano a venditori non controllati.', src: 'min' },
@@ -87,7 +92,7 @@
 
   // Tipo di contenuto: messaggi, video, inserzioni sponsorizzate, post, annunci, siti, email.
   const DRUG_HOST = /(kamagra|viagra|cialis|levitra|sildenafil|tadalafil|modafinil|armodafinil|tramadol|xanax|alprazolam|ozempic|semaglutide|mounjaro|cenforce|vidalista|fildena|clomid|accutane|isotretinoin)/i;
-  const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia/i;
+  const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+(elettronica|dematerializzata)|\bNRE\b|ritir[aio]\w*\s+(il\s+farmaco\s+|la\s+ricetta\s+)?in\s+farmacia|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia/i;
   const EXPLICIT_SALE = ['no_prescription', 'payment', 'anonymous_ship', 'chat_only', 'private_seller', 'offplatform_cta', 'urgency'];
   // Siti di informazione e istituzionali: parlano di farmaci, non li vendono.
   // Motori di ricerca, social, marketplace, servizi e siti istituzionali: mai in lista nera e mai bloccati per intero
@@ -97,14 +102,29 @@
     'bing.com duckduckgo.com yahoo.com yahoo.it search.yahoo.com ecosia.org qwant.com yandex.com yandex.ru startpage.com search.brave.com baidu.com ' +
     'facebook.com fb.com fb.me messenger.com instagram.com threads.net whatsapp.com wa.me telegram.org t.me tiktok.com x.com twitter.com t.co ' +
     'reddit.com linkedin.com lnkd.in pinterest.com pinterest.it snapchat.com discord.com discord.gg twitch.tv signal.org bsky.app vk.com ok.ru ' +
-    'bit.ly tinyurl.com goo.gl linktr.ee medium.com blogspot.com wordpress.com github.com github.io gitlab.com netlify.app vercel.app ' +
+    'bit.ly bitly.com tinyurl.com goo.gl is.gd rb.gy cutt.ly ow.ly buff.ly tiny.cc linktr.ee beacons.ai m.me instagr.am redd.it pin.it amzn.to amzn.eu telegra.ph github.com gitlab.com ' +
+    'youtube-nocookie.com ytimg.com googlevideo.com googletagmanager.com fbcdn.net cdninstagram.com twimg.com tiktokcdn.com fastly.net akamaihd.net azureedge.net archive.org disqus.com ' +
+    'trustpilot.com trustpilot.it zalando.it tumblr.com quora.com media-amazon.com ssl-images-amazon.com ebayimg.com ' +
     'wikipedia.org wikimedia.org amazon.it amazon.com amazon.de amazon.fr amazon.es ebay.it ebay.com subito.it vinted.it etsy.com aliexpress.com temu.com shein.com ' +
     'apple.com icloud.com microsoft.com live.com outlook.com office.com msn.com android.com samsung.com mozilla.org cloudflare.com akamaized.net cloudfront.net ' +
     'openai.com chatgpt.com claude.ai anthropic.com libero.it virgilio.it tim.it vodafone.it windtre.it iliad.it poste.it paypal.com satispay.com ' +
     'trovaprezzi.it prezzifarmaco.it idealo.it kelkoo.it glovoapp.com deliveroo.it justeat.it booking.com tripadvisor.it').split(' '));
-  const PLATFORM = { test: h => { h = String(h || '').toLowerCase().replace(/\.$/, ''); if (/(^|\.)(gov\.it|europa\.eu|who\.int)$/.test(h)) return true; for (const d of PLATFORM_DOMAINS) if (h === d || h.endsWith('.' + d)) return true; return false; } };
-  const TRUSTED_INFO = /(^|\.)(gov\.it|salute\.gov\.it|aifa\.gov\.it|iss\.it|europa\.eu|who\.int|wikipedia\.org|treccani\.it|ansa\.it|repubblica\.it|corriere\.it|ilsole24ore\.com|lastampa\.it|rainews\.it|ilpost\.it|fanpage\.it|my-personaltrainer\.it|humanitas\.it|issalute\.it|msdmanuals\.com|nih\.gov|fda\.gov|ema\.europa\.eu)$/i;
-  const SALE_INTENT = /vend[oi]|cedo|svend|regal[oa]|prezz|€|\beuro\b|ordin[ai]|compra|acquist|disponibil|spedi|pagament|offert|scont|promo|link|scrivimi|contattami|consegn|carrello|t\.me|wa\.me|codice/i;
+  // Hosting gratuito: il dominio principale è una piattaforma, ma ogni sottodominio è un sito a sé (bloccabile)
+  const HOSTING = new Set('netlify.app vercel.app github.io blogspot.com wordpress.com medium.com pages.dev web.app firebaseapp.com herokuapp.com'.split(' '));
+  const PLATFORM = { test: h => { h = String(h || '').toLowerCase().replace(/\.$/, '').replace(/^www\./, ''); if (HOSTING.has(h)) return true;
+    if (/(^|\.)(gov\.it|europa\.eu|who\.int)$/.test(h) || /^(webmail|mail|posta)\./.test(h)) return true; for (const d of PLATFORM_DOMAINS) if (h === d || h.endsWith('.' + d)) return true; return false; } };
+  const TRUSTED_INFO = /(^|\.)(gov\.it|salute\.gov\.it|aifa\.gov\.it|iss\.it|europa\.eu|who\.int|wikipedia\.org|treccani\.it|ansa\.it|repubblica\.it|corriere\.it|ilsole24ore\.com|lastampa\.it|rainews\.it|ilpost\.it|fanpage\.it|my-personaltrainer\.it|humanitas\.it|issalute\.it|msdmanuals\.com|torrinomedica\.it|pazienti\.it|farmacoecura\.it|thewom\.it|dica33\.it|paginemediche\.it|medicitalia\.it|ok-salute\.it|fondazioneveronesi\.it|ospedalebambinogesu\.it|codifa\.it|informazionisuifarmaci\.it|quotidianosanita\.it|ilfattoquotidiano\.it|ilmessaggero\.it|ilgiornale\.it|mediaset\.it|skytg24\.it|sky\.it|today\.it|open\.online|rai\.it|nih\.gov|fda\.gov|ema\.europa\.eu)$/i;
+  const SALE_INTENT = /vend[oi]|cedo|svend|regal[oa]|prezz|€|\beuro\b|ordin[ai]|compra|acquist|disponibil|spedi|pagament|offert|scont|promo|link|scrivimi|contattami|consegn|carrello|t\.me|wa\.me|codice\s+(sconto|promo|coupon)/i;
+  // Messaggi personali che citano solo un prezzo pagato o una prescrizione: non sono vendite
+  const SALE_VERB = /vend[oi]|cedo|svend|regal[oa]|ordin[ai]|compra\s+(da|qui|ora|subito)|acquista\s+(ora|qui|subito)|disponibil|spedi|scrivimi|contattami|consegn|carrello|t\.me|wa\.me|codice\s+sconto|link|prezz[oi]\s+(speciale|scontat|ridott)|offert|pagament|promo|effetto\s+immediato|€\s*\d+[^.]{0,40}(spedizion|pezz|confezion|scatol|disponibil)/i;
+  const PERSONAL_USE = /(il|mio|la\s+mia)\s+(medico|dottor\w*)\s+mi\s+ha|prescritt[oa]\s+dal\s+(medico|dottore)|ho\s+(speso|pagato|comprato|preso)|in\s+farmacia\s+(costa|l'ho|mi\s+ha)|la\s+farmacia\s+mi|me\s+l'ha\s+(prescritt|dat)/i;
+  // Testi che mettono in guardia (notizie, farmacisti, avvisi AIFA): parlano di truffe, non vendono
+  const CAUTION = /\b(truff[ae]\w*|contraffatt\w*|sequestr\w*|oscurat[io]|NAS|guardia\s+di\s+finanza|carabinieri|allarme|diffidate|diffida|non\s+(comprar\w*|acquistar\w*|fidart\w*|fidatevi)|siti\s+illegali|(aifa|ministero|iss)\s+(ricorda|avverte|segnala|raccomanda)|il\s+farmacista\s+(risponde|spiega)|indagin\w*)\b/i;
+  const SELLER_CUE = /\b(vendo|cedo|svendo|scrivimi|contattami|ordina\s+(ora|subito|qui|su)|compra\s+(ora|qui|subito)|spedizione\s+(discreta|anonima|gratuita)|paga\w*\s+(in|con)\s+(bitcoin|ricarica|crypto))\b/i;
+  // "Senza ricetta" riferito ai farmaci da banco: è la loro classificazione legale, non un'offerta illecita
+  const OTC_NO_RX = /(farmac[io]\s+(da\s+banco|senza\s+obbligo|otc|sop)|\b(otc|sop)\b|automedicazione|da\s+banco|si\s+compra|si\s+pu[oò]\s+(comprare|acquistare)|acquistabil[ei]|puoi\s+acquistare)[^.;!?]{0,150}?(senza|non\s+richied\w*|non\s+necessit\w*)\s+(la\s+|di\s+|alcuna\s+|obbligo\s+di\s+)?(ricetta|prescrizione)(\s+medica)?|senza\s+obbligo\s+di\s+(ricetta|prescrizione)(\s+medica)?|ricetta\s+non\s+necessaria/gi;
+  // Interazioni e avvertenze del foglietto illustrativo: i farmaci citati lì non sono in vendita
+  const LEAFLET = /interazion|altri\s+medicinali|assunzione\s+(contemporanea|concomitante)|somministrazione\s+(contemporanea|concomitante)|in\s+associazione|antiepilettic|per\s+esempio|ad\s+esempio|quali|controindicaz|avvertenz|precauzion|non\s+usare\s+con/i;
   const KIND_OF = { whatsapp: 'message', telegram: 'message', messenger: 'message', signal: 'message', sms: 'message',
     tiktok: 'video', youtube: 'video', reels: 'video', email: 'email', subito: 'listing', ebay: 'listing', vinted: 'listing',
     marketplace: 'listing', annunci: 'listing', facebook: 'post', instagram: 'post', threads: 'post', x: 'post', web: 'web' };
@@ -112,7 +132,7 @@
     message: 'Messaggio', video: 'Video', sponsored: 'Inserzione sponsorizzata', post: 'Post social',
     listing: 'Annuncio', web: 'Sito web', email: 'Email', screenshot: 'Screenshot',
   };
-  const SPONSORED = /\b(sponsorizzat[oa]|sponsored|promoted|inserzione|pubblicit[àa]|post\s+a\s+pagamento|partnership\s+a\s+pagamento|paid\s+partnership|\badv\b)/i;
+  const SPONSORED = /\b(sponsorizzat[oa]|sponsored|promoted|inserzione|pubblicit[àa]|post\s+a\s+pagamento|partnership\s+a\s+pagamento|paid\s+partnership|adv)(?![a-zà-ü])/i;
 
   // Canali che non sono MAI ammessi per vendere farmaci (social, chat, video, annunci, SMS, email).
   const UNAUTHORIZED_CHANNELS = new Set(['facebook', 'marketplace', 'instagram', 'telegram', 'whatsapp', 'tiktok', 'youtube',
@@ -126,7 +146,7 @@
 
   const SUSPICIOUS_TLD = /\.(ru|su|cn|top|xyz|shop|online|site|store|icu|buzz|click|cfd|sbs|pw|ws|cc|biz)(\/|$)/i;
   const SUSPICIOUS_DOMAIN = /(pharm|farmac|pill|meds|viagra|cialis|kamagra|rx|drug)[a-z0-9-]*(cheap|discount|sconto|online|24|express|senza|noprescr|no-prescr|sale|store|shop)|(cheap|discount|buy|compra|acquista)[a-z0-9-]*(pharm|farmac|pill|meds|viagra|cialis)/i;
-  const MIN_LOGO = /salute\.gov\.it\/[^\s"']*(LogoCommercioElettronico|VOLID=|VenditaOnline|ecommerce_farmaci)|salute\.gov\.it\/(portale\/.*logo)|logo\s+(comune|ministeriale|europeo)|logo-ue-vendita|commercio\s+elettronico\s+medicinali/i;
+  const MIN_LOGO = /salute\.gov\.it\/[^\s"']*(LogoCommercioElettronico|VOLID=|VenditaOnline|soggettoAutorizzato|ecommerce_farmaci)|salute\.gov\.it\/(portale\/.*logo)|logo\s+(comune|ministeriale|europeo)|logo-ue-vendita|commercio\s+elettronico\s+medicinali/i;
 
   // Domini già segnalati come fraudolenti: data/blocklist.js (verificati) + lista condivisa dal centro di controllo.
   const DEFAULT_BLOCKLIST = (root.FS_BLOCKLIST || []).map(d => d.domain || d);
@@ -139,7 +159,7 @@
     'ARNICA', 'RETURN', 'CAFFEINA', 'MASTER', 'CANDIDA', 'CURCUMA', 'ANTIMICOTICO', 'PASSIFLORA', 'SUPPOSTE', 'MAGNESIUM', 'JUGLANS',
     'NICOTINAMIDE', 'SCIROPPO', 'COMPRESSE', 'GRANULATO', 'POLVERE', 'SAPONE', 'DISINFETTANTE', 'GLICERINA', 'CAMOMILLA', 'PROPOLI',
     'MENTOLO', 'EUCALIPTO', 'LIEVITO', 'FERMENTI', 'PROBIOTICI', 'OMEGA', 'GINSENG', 'CARBONE', 'BICARBONATO', 'ARGILLA', 'SALVIA',
-    'CALENDULA', 'IPERICO', 'MALVA', 'TIMO', 'NATURALE', 'ORIGINALE', 'GENERICO', 'SOLUTION', 'SPECIAL', 'PREMIUM', 'ACTIVE', 'ENERGY']);
+    'CALENDULA', 'IPERICO', 'MALVA', 'TIMO', 'NATURALE', 'ORIGINALE', 'GENERICO', 'SOLUTION', 'SPECIAL', 'CARNITINA', 'PREPARAZIONE', 'PANCREAS', 'NICHEL', 'PREMIUM', 'ACTIVE', 'ENERGY']);
 
   let DATA = { piva: new Set(), drugsFirst: new Map(), meta: null, blocklist: new Set(DEFAULT_BLOCKLIST) };
 
@@ -161,8 +181,10 @@
     return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(h) && !/\.(local|lan|home|internal|localhost|test|example|invalid)$/.test(h) && !TRUSTED_INFO.test(h) && !PLATFORM.test(h);
   }
   function addAuthorized(domains) { (domains || []).forEach(d => AUTHORIZED_SITES.add(String(d).toLowerCase().replace(/^www\./, ''))); }
-  function addToBlocklist(domains) { (domains || []).forEach(d => DATA.blocklist.add(String(d).toLowerCase())); }
-  function removeFromBlocklist(domains) { (domains || []).forEach(d => { DATA.blocklist.delete(String(d).toLowerCase()); DATA.blocklist.delete('www.' + String(d).toLowerCase()); }); }
+  // "www.sito.it", "https://sito.it/pagina" e "sito.it" sono lo stesso sito
+  const normHost = d => { const s = String(d || '').trim().toLowerCase(); if (!s) return ''; return (hostOf(/^[a-z]+:\/\//.test(s) ? s : 'https://' + s) || s).replace(/^www\./, ''); };
+  function addToBlocklist(domains) { (domains || []).map(normHost).filter(Boolean).forEach(d => DATA.blocklist.add(d)); }
+  function removeFromBlocklist(domains) { (domains || []).map(normHost).filter(Boolean).forEach(d => { DATA.blocklist.delete(d); DATA.blocklist.delete('www.' + d); }); }
 
   // Validazione formale della Partita IVA italiana (algoritmo di controllo ufficiale).
   function validPiva(p) {
@@ -221,11 +243,13 @@
    * @param {{text:string, url?:string, channel?:string, title?:string, price?:number}} ad
    */
   function analyze(ad, opts = {}) {
+    ad = ad && typeof ad === 'object' ? ad : {};
     const rawText = [ad.title, ad.text].filter(Boolean).join('\n');
     const text = deobfuscate(rawText);
     const host = hostOf(ad.url || '');
     const channel = (ad.channel || '').toLowerCase();
-    const sponsored = ad.kind === 'sponsored' || SPONSORED.test(rawText);
+    // Pagine intere: la parola "pubblicità" in un banner dei cookie o in un menu non fa della pagina un'inserzione
+    const sponsored = ad.kind === 'sponsored' || (ad.kind !== 'web' && ad.key !== 'page' && SPONSORED.test(rawText));
     const kind = sponsored ? 'sponsored' : (ad.kind && ad.kind !== 'screenshot' ? ad.kind : KIND_OF[channel] || (host ? 'web' : ''));
     const price = ad.price != null ? ad.price : parsePrice(rawText);
     const signals = [];
@@ -233,7 +257,8 @@
     const add = (id, w, label, detail, src) => signals.push({ id, w, label, detail, source: SRC[src] || SRC.community });
 
     // 0) Dominio già segnalato
-    const platform = !!host && PLATFORM.test(host);
+    // Screenshot e messaggi: il link è dentro il contenuto, non è il sito che si sta visitando
+    const platform = !!host && PLATFORM.test(host) && !ad.partial;
     if (host && !platform && [...DATA.blocklist].some(b => host === b || host.endsWith('.' + b))) {
       add('blocklist', 100, 'Sito già segnalato come fraudolento', `Il dominio ${host} è presente nella lista nera aggiornata.`, 'community');
     }
@@ -247,9 +272,16 @@
       const ex = inspection.exclude;
       drugs = drugs.filter(d => !ex.some(x => d.name.includes(x) || (d.pa || '').toLowerCase().startsWith(x)));
     }
+    // Pagine web: i farmaci con ricetta citati solo nel foglietto (interazioni, avvertenze) non sono in vendita
+    if ((ad.kind === 'web' || ad.key === 'page') && drugs.some(d => d.rx)) {
+      const lowT = text.toLowerCase();
+      const onlyLeaflet = d => { const re = new RegExp('\\b' + d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi'); let m, any = false;
+        while ((m = re.exec(lowT))) { any = true; if (!LEAFLET.test(lowT.slice(Math.max(0, m.index - 160), m.index))) return false; } return any; };
+      drugs = drugs.filter(d => !(d.rx && onlyLeaflet(d)));
+    }
     const rxDrugs = drugs.filter(d => d.rx);
     const unauthorized = drugs.filter(d => d.authorized === false);
-    const isPharmaContext = drugs.length > 0 || (inspection && inspection.products.length > 0) || /farmac|medicin|compress|pastigl|capsul|ricetta|integrator/i.test(text);
+    const isPharmaContext = drugs.length > 0 || (inspection && (inspection.products.length > 0 || inspection.issues.length > 0 || inspection.exclude.length > 0)) || /farmac|medicin|compress|pastigl|capsul|ricetta|integrator|tisan|dimagr|anabolizz|steroid/i.test(text);
 
     if (!isPharmaContext && !signals.length) {
       return finish({ score: 0, signals, positives, drugs, piva: [], host, channel, kind, price, inspection, pharma: false }, opts);
@@ -261,7 +293,9 @@
     const trustedInfo = host && TRUSTED_INFO.test(host);
     // Un dominio che porta il nome di un farmaco (kamagra-…, viagra-…, modafinil…) è un negozio di quel farmaco.
     const drugHost = !!host && !trustedInfo && DRUG_HOST.test(host);
-    const infoPage = kind === 'web' && !drugHost && (ad.commerce === false || trustedInfo);
+    // Notizie, avvisi e spiegazioni (anche in chat, post e video): mettono in guardia, non vendono
+    const cautionary = kind !== 'web' && CAUTION.test(text) && !SELLER_CUE.test(text);
+    const infoPage = (kind === 'web' && !drugHost && (ad.commerce === false || trustedInfo)) || cautionary;
 
     // Nomi dei farmaci scritti in modo camuffato
     const plain = findDrugs(rawText).map(d => d.name);
@@ -277,19 +311,23 @@
     const registeredSeller = kind === 'web' && !!host && piva.some(p => p.registered);
     const verifiedSeller = registeredSeller && hasLogo;
     // Catalogo di una farmacia registrata: i controlli di prodotto sull'intera pagina mescolano prodotti diversi.
-    if (registeredSeller && text.length > 4000 && inspection && inspection.issues.length) {
+    if ((registeredSeller || (kind === 'web' && hasLogo)) && text.length > 4000 && inspection && inspection.issues.length) {
       const ids = new Set(inspection.issues.map(i => i.id));
       for (let k = signals.length - 1; k >= 0; k--) if (signals[k].product && ids.has(signals[k].id)) signals.splice(k, 1);
       inspection.issues = []; inspection.consistent = true;
     }
     // Pagine lunghe (cataloghi di negozi): i segnali di stile sono rumore, pesano la metà.
     const longPage = kind === 'web' && text.length > 4000;
-    for (const r of RULES) if (r.re.test(text)) add(r.id, infoPage || (longPage && ['urgency', 'miracle'].includes(r.id)) || verifiedSeller ? Math.round(r.w / 2) : r.w, r.label, r.detail, r.src);
+    // "Senza ricetta" detto dei farmaci da banco è la loro classificazione legale (se non c'è un farmaco con ricetta)
+    const ruleText = rxDrugs.length ? text : text.replace(OTC_NO_RX, ' ');
+    for (const r of RULES) if (r.re.test(ruleText) && !(r.id === 'offplatform_cta' && kind === 'web' && host)) add(r.id, infoPage || (longPage && ['urgency', 'miracle'].includes(r.id)) || verifiedSeller ? Math.round(r.w / 2) : r.w, r.label, r.detail, r.src);
 
     // Intenzione di vendita: un messaggio che nomina un farmaco ("prendi la Tachipirina", "il medico mi ha prescritto…")
     // o un articolo di giornale non sono vendite. Su una pagina web serve un negozio (carrello, "acquista", prezzo).
     const explicitSale = signals.some(s => EXPLICIT_SALE.includes(s.id));
-    const saleIntent = !infoPage && (ad.commerce === true || explicitSale || drugHost || price != null || SALE_INTENT.test(text));
+    const chatKind = ['message', 'post', 'video', 'listing', 'email'].includes(kind) || (!host && kind !== 'web' && kind !== 'sponsored');
+    const saleIntent = !infoPage && (ad.commerce === true || explicitSale || drugHost
+      || (chatKind ? SALE_VERB.test(text) && !PERSONAL_USE.test(text) : (price != null || SALE_INTENT.test(text))));
 
     // Pubblicità al pubblico di farmaci con ricetta: sempre vietata
     if (sponsored && rxDrugs.length) add('ad_rx', 25, 'Pubblicità di un farmaco con ricetta',
@@ -306,7 +344,9 @@
     const authorizedSite = (host && [...AUTHORIZED_SITES].some(d => host === d || host.endsWith('.' + d))) || verifiedSeller;
     const onMarketplace = !authorizedSite && saleIntent && (UNAUTHORIZED_CHANNELS.has(channel) || ['message', 'video', 'post', 'listing', 'email'].includes(kind) && !host
       || SOCIAL_HOSTS.some(h => host === h || host.endsWith('.' + h)));
-    if (onMarketplace && drugs.length) add('channel', 20, 'Canale di vendita non autorizzato',
+    // Promozioni di una farmacia inoltrate in chat (solo farmaci da banco): non sono vendita sul canale
+    const pharmacyPromo = !rxDrugs.length && !unauthorized.length && /\bin\s+farmacia\b|farmacia\s+(comunale|di\s+fiducia|[A-Z][a-z]+)/.test(text) && !UNAUTHORIZED_CHANNELS.has(channel);
+    if (onMarketplace && drugs.length && !rxHandledLegally && !pharmacyPromo) add('channel', 20, 'Canale di vendita non autorizzato',
       `${KINDS[kind] || 'Questo canale'}: i medicinali si possono vendere online solo dal sito di farmacie e parafarmacie autorizzate, mai tramite social, video, chat, SMS o siti di annunci.`, 'min');
     if (authorizedSite) positives.push({ id: 'authorized_site', label: verifiedSeller ? 'Farmacia verificata: logo UE del Ministero e P.IVA negli elenchi ufficiali' : 'Sito nell\'elenco dei venditori online autorizzati', w: -20 });
 
@@ -328,7 +368,7 @@
     } else {
       for (const p of piva) {
         if (!p.valid) add('piva_invalid', 25, 'Partita IVA falsa', `La P.IVA ${p.value} non supera il controllo formale: è inventata.`, 'min');
-        else if (registryLoaded && !p.registered) add('piva_unregistered', 20, 'Venditore non presente negli elenchi ministeriali',
+        else if (registryLoaded && !p.registered && saleIntent && !trustedInfo) add('piva_unregistered', 20, 'Venditore non presente negli elenchi ministeriali',
           `La P.IVA ${p.value} non corrisponde a nessuna farmacia o parafarmacia attiva negli open data del Ministero della Salute.`, 'min');
         else if (p.registered) positives.push({ id: 'piva_ok', label: `P.IVA ${p.value} presente negli elenchi del Ministero`, w: -25 });
       }
@@ -342,7 +382,9 @@
       add('no_info', 6, 'Mancano le informazioni sul farmaco', 'Nessun riferimento a foglietto illustrativo, posologia o avvertenze.', 'capsule');
 
     const raw = signals.reduce((a, s) => a + s.w, 0) + positives.reduce((a, p) => a + p.w, 0);
-    return finish({ score: Math.max(0, Math.min(100, raw)), signals, positives, drugs, piva, host, channel, kind, price, inspection, sale: saleIntent, info: infoPage, platform, registered: registeredSeller, verified: verifiedSeller,
+    // Un singolo annuncio su un marketplace (link a un'inserzione) si valuta e si blocca come contenuto, non come sito
+    const deepContent = platform && /^https?:\/\/[^/]+\/[^?#]*[a-z0-9][^?#]*\d{4,}/i.test(ad.url || '') && ad.key !== 'page';
+    return finish({ score: Math.max(0, Math.min(100, raw)), signals, positives, drugs, piva, host, channel, kind, price, inspection, sale: saleIntent, info: infoPage, platform: platform && !deepContent, registered: registeredSeller, verified: verifiedSeller,
       pharma: drugs.length > 0 || signals.length > 0 || !!(inspection && inspection.products.length) }, opts);
   }
 
@@ -360,7 +402,7 @@
     r.level = r.score >= th.block ? 'danger' : r.score >= th.warn ? 'warning' : 'safe';
     // Un prodotto descritto in modo ingannevole non è mai "sicuro": almeno un avviso.
     const misleading = r.inspection && r.inspection.issues.length;
-    if (r.level === 'safe' && misleading) r.level = 'warning';
+    if (r.level === 'safe' && misleading && !r.info) r.level = 'warning';
     // In vendita (negozio, annuncio, inserzione, messaggio): prodotto non conforme = blocco.
     // Integratori spacciati per farmaci, dosi o forme inesistenti, usi non approvati, promesse di cura.
     if (misleading && r.sale && !r.registered && opts.blockMisleading !== false) r.level = 'danger';
@@ -389,7 +431,8 @@
 
   /** Riconosce piattaforma e tipo di contenuto dal testo letto in uno screenshot o in un video. */
   function inferContext(text) {
-    const t = String(text || '');
+    // Piè di pagina dei negozi ("Seguici su Instagram", "Scrivici su WhatsApp"): non dicono dove è stato fatto lo screenshot
+    const t = String(text || '').replace(/\b(seguici|seguiteci|scrivici|contattaci|trovaci|chatta\s+con\s+noi|siamo\s+anche)\b[^\n]{0,60}/gi, '');
     // Più indirizzi (es. nome dell'account "negozio.store" e link dell'inserzione): preferisce quello dopo "acquista", "visita", ">"...
     const URL_RE = /\b(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:it|com|net|org|eu|shop|store|top|xyz|ru|cc|site|online|me)(?:\/[^\s]*)?/gi;
     const all = [...t.matchAll(URL_RE)];
@@ -397,7 +440,7 @@
     const url = (cue || all[all.length - 1] || [])[0];
     const rules = [
       [/tiktok|per\s+te\s+seguiti|#fyp|#perte/i, 'tiktok', 'video'],
-      [/youtube|shorts|iscriviti/i, 'youtube', 'video'],
+      [/youtube|^\s*shorts\s*$|^\s*iscriviti\s*$|iscriviti\s+al\s+canale/im, 'youtube', 'video'],
       [/\breels?\b/i, 'instagram', 'video'],
       [/whats\s?app|ultimo\s+accesso|inoltrato|messaggio\s+inoltrato/i, 'whatsapp', 'message'],
       [/telegram|iscritti|t\.me\//i, 'telegram', 'message'],

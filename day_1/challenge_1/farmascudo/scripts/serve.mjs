@@ -8,7 +8,7 @@
 //      eventi in tempo reale (SSE), lista nera condivisa che impara dai blocchi, analisi per client leggeri.
 import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, stat, rename } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +33,7 @@ const STATE_FILE = join(DATA_DIR, 'state.json');
 
 // Motore condiviso (lo stesso di app, estensione e servizio di sistema)
 const require = createRequire(import.meta.url);
-for (const f of ['data/data.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/report.js']) require(join(ROOT, f));
+for (const f of ['data/data.js', 'data/blocklist.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/report.js']) require(join(ROOT, f));
 const F = globalThis.FarmaScudo, REPORT = globalThis.FarmaScudoReport, EDU = globalThis.FarmaScudoEdu;
 // Proxy di filtro per i telefoni (attivo quando il centro è raggiungibile dalla rete locale)
 const PROXY_PORT = +(arg('proxy-port') || process.env.FS_PROXY_PORT || 8899);
@@ -48,7 +48,10 @@ try { state = { ...state, ...JSON.parse(await readFile(STATE_FILE, 'utf8')) }; }
 state.learned = (state.learned || []).filter(h => F.learnable(h));
 F.addToBlocklist(state.learned);
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => { await mkdir(DATA_DIR, { recursive: true }); await writeFile(STATE_FILE, JSON.stringify(state, null, 1), { mode: 0o600 }); }, 200); };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => {
+  try { await mkdir(DATA_DIR, { recursive: true }); await writeFile(STATE_FILE + '.tmp', JSON.stringify(state, null, 1), { mode: 0o600 }); await rename(STATE_FILE + '.tmp', STATE_FILE); }
+  catch (e) { console.error('  Impossibile salvare lo stato:', e.message); }
+}, 200); };
 
 /* ------------------------------------------- pacchetti, estensione, installatori */
 const EXT_VERSION = JSON.parse(readFileSync(join(ROOT, 'extension', 'manifest.json'), 'utf8')).version;
@@ -216,13 +219,19 @@ const sanitizeGroup = g => ({
 
 // Un sito di vendita bloccato per contenuto viene aggiunto alla lista nera condivisa (mai social, chat o siti autorizzati).
 const NEVER_LEARN = /(^|\.)(facebook|instagram|tiktok|youtube|whatsapp|telegram|google|bing|duckduckgo|wikipedia|amazon|ebay|subito|vinted|x|twitter|threads|reddit|salute\.gov|aifa\.gov|gov)\.\w+$/;
+/** Canali Telegram/WhatsApp di dispositivi non più collegati: scollegati anche loro. */
+function dropChannels() {
+  for (const k of ['whatsapp', 'waLinks']) for (const [id, v] of Object.entries(state[k] || {})) if (!state.devices.some(d => d.id === v.device)) delete state[k][id];
+}
 /** Lista nera condivisa: impara SOLO dall'analisi di pagine intere (estensione, proxy, protezione del telefono).
  *  Screenshot, foto, video e messaggi mostrano solo una parte: un errore di lettura non deve bloccare un intero sito. */
-function learn(ev, { page = false } = {}) {
+function learn(ev, { page = false, verified = false } = {}) {
   const host = F.hostOf(ev.ad.url || '');
   if (!page || !F.learnable(host) || ev.result?.level !== 'danger' || ev.ad.kind !== 'web' || (state.group?.allow || []).some(a => host === a || host.endsWith('.' + a)) || NEVER_LEARN.test(host) || state.learned.includes(host)) return;
-  state.learned.push(host); F.addToBlocklist([host]); save();
-  broadcast('blocklist', { add: [host] });
+  const commit = () => { if (state.learned.includes(host)) return; state.learned.push(host); F.addToBlocklist([host]); save(); broadcast('blocklist', { add: [host] }); };
+  if (verified) return commit();
+  // Segnalazione da un dispositivo: il centro riapre il sito e decide da solo (con prove di vendita illegale)
+  sites.decide(host).then(d => { if (d.block) commit(); }).catch(() => {});
 }
 
 // Evento creato da un canale (WhatsApp): stesse regole di privacy degli altri dispositivi
@@ -245,7 +254,7 @@ async function api(req, res, url) {
   if (path === '/api/whatsapp/webhook') {
     const chunks = []; let n = 0;
     for await (const c of req) { n += c.length; if (n > 2e6) { res.writeHead(413); return res.end(); } chunks.push(c); }
-    return whatsapp.webhook(req, res, url, Buffer.concat(chunks));
+    return await whatsapp.webhook(req, res, url, Buffer.concat(chunks));
   }
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE' }); return res.end(); }
   try {
@@ -285,9 +294,9 @@ async function api(req, res, url) {
       return json(res, 200, { id: await extId(), version: EXT_VERSION, updateUrl: `${base}/dist/updates.xml`, crx: `${base}/dist/farmascudo.crx`, store: STORE });
     }
     const inst = path.match(/^\/api\/installer\/(windows|windows-arm|mac|mac-intel|linux|linux-arm|linux\.sh)$/);
-    if (inst) return installer(req, res, url, inst[1]);
+    if (inst) return await installer(req, res, url, inst[1]);
     const pol = path.match(/^\/api\/policies\/(linux\.json|windows\.reg|mac\.mobileconfig)$/);
-    if (pol) return policy(req, res, url, pol[1]);
+    if (pol) return await policy(req, res, url, pol[1]);
     // Lettura ad alta voce con la voce del sistema: solo per l'app aperta su questo stesso computer
     if ((path === '/api/speak' || path === '/api/speak/stop') && req.method === 'POST') {
       if (!/^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress || '')) return json(res, 403, { error: 'solo da questo computer' });
@@ -361,7 +370,7 @@ async function api(req, res, url) {
       if (!g.members.some(m => m.role === 'admin')) return json(res, 400, { error: 'Serve almeno un amministratore' });
       state.group = g;
       state.devices = state.devices.filter(d => memberOf(d.member));
-      save(); broadcast('group', {});
+      dropChannels(); save(); broadcast('group', {});
       return json(res, 200, { ok: true });
     }
     if (path === '/api/pair' && req.method === 'POST') {
@@ -377,7 +386,7 @@ async function api(req, res, url) {
     const del = path.match(/^\/api\/devices\/([\w-]+)$/);
     if (del && req.method === 'DELETE') {
       if (!canAdmin(dev) && dev.id !== del[1]) return json(res, 403, { error: 'non autorizzato' });
-      state.devices = state.devices.filter(d => d.id !== del[1]); save(); broadcast('devices', {});
+      state.devices = state.devices.filter(d => d.id !== del[1]); dropChannels(); save(); broadcast('devices', {});
       return json(res, 200, { ok: true });
     }
     if (path === '/api/heartbeat' && req.method === 'POST') {
@@ -402,7 +411,7 @@ async function api(req, res, url) {
       learn({ ad, result }, { page: b.ad?.page === true && dev.type === 'agent' });
       save();
       broadcast('event', ev);
-      return json(res, 200, { ok: true });
+      return json(res, 200, { ok: true, id: ev.id });
     }
     if (path === '/api/events' && req.method === 'GET') return canWatch(dev) ? json(res, 200, state.events.slice(0, 200)) : json(res, 200, state.events.filter(e => e.deviceId === dev.id).slice(0, 100));
     if (path === '/api/stream') {
@@ -416,7 +425,12 @@ async function api(req, res, url) {
     }
     if (path === '/api/reset' && req.method === 'POST') {
       if (!canAdmin(dev)) return json(res, 403, { error: 'non autorizzato' });
-      state = { group: null, devices: [], pairs: {}, events: [], learned: [] }; save(); broadcast('group', {});
+      // stesso oggetto (i canali Telegram/WhatsApp ne tengono un riferimento)
+      F.removeFromBlocklist(state.learned);
+      for (const k of Object.keys(state)) delete state[k];
+      Object.assign(state, { group: null, devices: [], pairs: {}, events: [], learned: [], whatsapp: {}, waLinks: {} });
+      sites.cache.clear(); if (proxy) proxy.cache.clear();
+      save(); broadcast('group', {});
       return json(res, 200, { ok: true });
     }
     return json(res, 404, { error: 'non trovato' });
@@ -449,7 +463,8 @@ async function handler(req, res) {
       return res.end(buf);
     } catch (e) { res.writeHead(500); return res.end('Pacchetto non disponibile'); }
   }
-  const p = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+  let p;
+  try { p = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, ''); } catch { res.writeHead(400); return res.end(); }
   if (p === '/') { res.writeHead(302, { Location: '/app/' }); return res.end(); }
   if (/^\/(hub-data|node_modules|\.git)/.test(p)) { res.writeHead(404); return res.end(); }
   let f = join(ROOT, p);
@@ -472,7 +487,7 @@ function proxyBlocked({ host, reasons, product, known, device, ip, via = 'rete d
     result: { level: 'danger', score: 100, kind: 'web', verdict: 'Pericoloso: bloccato', reasons: reasons.slice(0, 5), product: product ? `${product.actual}${product.consistent ? '' : ': ' + product.issues[0]}` : '' } };
   state.events = [ev, ...state.events].slice(0, 500);
   if (device) { device.stats.blocked++; device.stats.scanned++; }
-  if (!known) learn({ ad: ev.ad, result: ev.result }, { page: true });
+  if (!known) learn({ ad: ev.ad, result: ev.result }, { page: true, verified: true });
   save();
   broadcast('event', ev);
 }
@@ -484,7 +499,10 @@ if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !args.includes('--no-proxy')
   proxy.server.on('error', e => { console.log(`  Proxy per i telefoni non avviato (porta ${PROXY_PORT}: ${e.code})`); proxy = null; });
 }
 
-(TLS ? https(TLS, handler) : http(handler)).listen(PORT, HOST, () => {
+// Un errore in una richiesta non deve mai fermare il centro di controllo
+const safeHandler = (req, res) => handler(req, res).catch(e => { console.error('  Errore:', e.message); try { if (!res.headersSent) res.writeHead(500); res.end(); } catch { /* già chiusa */ } });
+process.on('unhandledRejection', e => console.error('  Errore non gestito:', e?.message || e));
+(TLS ? https(TLS, safeHandler) : http(safeHandler)).listen(PORT, HOST, () => {
   const base = `${TLS ? 'https' : 'http'}://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
   console.log(`FarmaScudo – centro di controllo\n  Apri l'app:            ${base}/app/`);
   for (const u of lanUrls()) console.log(`  Dalla rete locale:     ${u}/app/   (telefoni e altri computer)`);

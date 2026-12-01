@@ -10,6 +10,8 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect, BlockList, isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 
+// Prove di vendita illegale che giustificano il blocco di un intero sito
+const SITE_EVIDENCE = new Set(['blocklist', 'no_prescription', 'rx_online', 'unauthorized', 'payment', 'anonymous_ship', 'chat_only', 'piva_invalid', 'domain', 'doping', 'private_seller']);
 export const PHARMA_HOST = /(farmac|pharm|pill|drug|meds?\b|\brx|rx[a-z]|viagra|cialis|kamagra|levitra|modafinil|tramadol|xanax|ozempic|semaglut|mounjaro|dimagr|slim|diet|integrator|supplement|sildenafil|tadalafil|steroid|anabol|testoster|sonnifer|ricetta)/i;
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|.*\.local$)/i;
 
@@ -44,16 +46,20 @@ export async function fetchPage(url, timeout = 6000) {
     u = new URL(loc, u);
   }
   url = u.href;
+  if (!r.ok) { r.body?.cancel().catch(() => {}); throw new Error('HTTP ' + r.status); }
   const type = r.headers.get('content-type') || '';
   if (type && !/html|xml|text/i.test(type)) throw new Error('non è una pagina web');
   // lettura con un limite di dimensione (mai pagine enormi in memoria)
   const reader = r.body.getReader(); const parts = []; let n = 0;
-  while (n < 800000) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; }
+  while (n < 5e6) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; }
   reader.cancel().catch(() => {});
-  const html = new TextDecoder().decode(Buffer.concat(parts).subarray(0, 800000));
-  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+  const full = new TextDecoder().decode(Buffer.concat(parts));
+  // Il piè di pagina (logo del Ministero, P.IVA) è in fondo: nelle pagine enormi si tengono inizio e fine
+  const html = full.length > 1000000 ? full.slice(0, 800000) + ' ' + full.slice(-200000) : full;
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&#x27;|&apos;/gi, "'").replace(/\s+/g, ' ');
   const commerce = /aggiungi al carrello|add to cart|acquista ora|buy now|checkout|carrello|"@type"\s*:\s*"(Product|Offer)"/i.test(html) || (text.match(/(€|\$|EUR|USD)\s?\d+([.,]\d{2})?|\d+([.,]\d{2})?\s?(€|EUR)/g) || []).length >= 3;
-  const links = (html.match(/href="[^"]*salute\.gov\.it[^"]*"/gi) || []).join(' ');
+  const links = (full.replace(/\\\//g, '/').match(/[^\s"'(<>]*salute\.gov\.it[^\s"')<>]*/gi) || []).join(' ');
+  if (text.trim().length < 200) throw new Error('pagina vuota');
   const body = text.length > 20000 ? text.slice(0, 15000) + ' ' + text.slice(-5000) : text;
   const title = (html.match(/<title[^>]*>([^<]{1,120})/i) || [])[1]?.trim() || new URL(url).hostname;
   return { url, title, text: body, commerce, html: links };
@@ -61,7 +67,7 @@ export async function fetchPage(url, timeout = 6000) {
 
 /** Scarica una pagina e la analizza come farebbe l'estensione (negozio o pagina informativa, logo, P.IVA). */
 export async function analyzeSite(url, REPORT, policy = {}) {
-  const p = await fetchPage(url);
+  const p = await fetchPage(url, 10000);
   return REPORT.build({ key: 'page', title: new URL(p.url).hostname, text: p.text, url: p.url, kind: 'web', commerce: p.commerce, html: p.html }, policy);
 }
 
@@ -87,7 +93,15 @@ export function createSiteChecker({ F, REPORT, lists }) {
     if (pending.has(host)) return pending.get(host);
     const p = (async () => {
       let res = { level: 'safe', reasons: [], until: Date.now() + 30 * 60e3 };
-      try { const rep = await analyzeSite(`https://${host}/`, REPORT); res = { ...rep, until: Date.now() + 30 * 60e3 }; } catch { /* sito non raggiungibile: lascia passare */ }
+      try {
+        // Un sito intero si blocca solo con prove di vendita illegale, non per indizi di stile o prodotti in un catalogo
+        const p = await fetchPage(`https://${host}/`, 10000);
+        const ad = { key: 'page', title: new URL(p.url).hostname, text: p.text, url: p.url, kind: 'web', commerce: p.commerce, html: p.html };
+        const raw = F.analyze(ad, { policy: 'standard' });
+        const hard = raw.signals.some(s => SITE_EVIDENCE.has(s.id));
+        const rep = REPORT.build(ad, { policy: 'standard' });
+        res = { ...rep, level: rep.level === 'danger' && !hard ? 'warning' : rep.level, until: Date.now() + 30 * 60e3 };
+      } catch { /* sito non raggiungibile: lascia passare */ }
       cache.set(host, res); pending.delete(host);
       return res;
     })();
@@ -101,7 +115,7 @@ export function createSiteChecker({ F, REPORT, lists }) {
     const { allow, block } = lists();
     if (!host || PRIVATE.test(host) || matches(host, allow)) return { block: false };
     if (matches(host, block) || matches(host, F.blocklist)) return { block: true, host, reasons: ['Sito in lista nera: vende farmaci in modo illegale o prodotti non conformi'], known: true };
-    if (!PHARMA_HOST.test(host)) return { block: false };
+    if (!PHARMA_HOST.test(host) || !F.learnable(host)) return { block: false };
     const c = await inspect(host);
     return c.level === 'danger' ? { block: true, host, reasons: c.reasons, product: c.product, education: c.education } : { block: false };
   }
@@ -151,11 +165,16 @@ button{font:700 18px system-ui;padding:14px 24px;border-radius:99px;border:0;bac
     const ip = (sock.remoteAddress || '').replace(/^::ffff:/, '');
     const [host, p = '443'] = String(req.url).split(':');
     sock.on('error', () => {});
+    const port = +p;
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) { sock.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
     if (PRIVATE.test(host)) { sock.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
     const d = await decide(host, ip);
     if (d.block) { report(d, ip); sock.end('HTTP/1.1 403 Forbidden\r\nX-FarmaScudo: bloccato\r\n\r\n'); return; }
-    const up = connect(+p || 443, host, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head?.length) up.write(head); up.pipe(sock); sock.pipe(up); });
+    let up;
+    try { up = connect(port, host, () => { sock.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head?.length) up.write(head); up.pipe(sock); sock.pipe(up); });
+    } catch { sock.destroy(); return; }
     up.on('error', () => sock.destroy());
+    sock.on('close', () => up.destroy());
   });
   server.on('clientError', (e, s) => s.destroy());
   server.listen(port, '0.0.0.0');

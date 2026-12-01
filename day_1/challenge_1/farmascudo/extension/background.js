@@ -13,7 +13,10 @@ const get = keys => chrome.storage.local.get(keys);
 const set = obj => chrome.storage.local.set(obj);
 
 /* --------------------------------------------------------- blocco di rete */
-async function syncBlockRules() {
+// Aggiornamenti delle regole uno alla volta (letture e scritture contemporanee creerebbero regole duplicate)
+let ruleChain = Promise.resolve();
+function syncBlockRules() { ruleChain = ruleChain.then(syncBlockRulesNow, syncBlockRulesNow).catch(() => {}); return ruleChain; }
+async function syncBlockRulesNow() {
   let { learned = [], agentList = [] } = await get(['learned', 'agentList']);
   // Pulizia: motori di ricerca, social e grandi piattaforme non devono mai restare in lista nera
   const bad = [...learned, ...agentList].filter(h => !F.learnable(h));
@@ -75,7 +78,8 @@ async function record(results, page) {
     if (r.level !== 'safe' && r.pharma) recent.unshift({ title: r.title || page.host, host: page.host, level: r.level, score: r.score, kind: r.kindLabel, time: Date.now() });
   }
   // Un negozio online bloccato per contenuto: la prossima volta non viene nemmeno caricato
-  const pageBlock = results.find(r => r.key === 'page' && r.level === 'danger');
+  // Solo la pagina principale (mai iframe di pubblicità, commenti, webmail) e solo un negozio web
+  const pageBlock = page.top && results.find(r => r.key === 'page' && r.kind === 'web' && r.level === 'danger');
   if (pageBlock && F.learnable(page.host) && !learned.includes(page.host)) { learned.push(page.host); await set({ learned }); syncBlockRules(); }
   await set({ stats, recent: recent.slice(0, 20) });
   chrome.action.setBadgeText({ text: stats.blocked ? String(stats.blocked) : '' });
@@ -114,7 +118,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (it.key === 'page' && F.isPlatform(host) && F.hostOf(url) === host) { r.level = 'safe'; r.action = 'allow'; r.pharma = false; }
         return { ...r, text: it.text.slice(0, 2000), url, channel: it.channel || msg.page.channel };
       });
-      await record(results, { host, url: msg.page.url });
+      await record(results, { host, url: msg.page.url, top: sender.frameId === 0 });
       reply({ results: results.map(({ text, ...r }) => r), unlock: policy.unlock || 'self' });
     })();
     return true;

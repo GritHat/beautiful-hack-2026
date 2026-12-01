@@ -222,6 +222,8 @@
     const exclude = Object.keys(BRANDS).filter(b => cmp.includes(b));
     // Sostanze che possono essere integratori (es. melatonina): non sono farmaci se non c'è un marchio di farmaco
     for (const sp of SUPP) if (sp.re.test(text) && MONO[sp.key] && !Object.entries(BRANDS).some(([bn, b]) => b.active === sp.key && bn !== sp.key && low.includes(bn))) exclude.push(sp.key);
+    // "Testosterone booster", "sostiene i livelli di testosterone": integratori legali, non contengono l'ormone
+    if (/(booster|livell[io]|produzione|sostiene|aumenta|stimola)\s+(\w+\s+){0,2}(di\s+|del\s+|il\s+)?testosterone|testosterone\s+(booster|naturale)/i.test(low) && !/fial|iniezion|enantato|cipionato|propionato|gel\s+\d|mg\/ml/i.test(low)) exclude.push('testosterone');
 
     // Farmaci: marchi e principi attivi
     for (const [brand, b] of Object.entries(BRANDS)) {
@@ -248,6 +250,7 @@
       const act = norm(d.pa || '').split(/[\s,]+/)[0];
       if (exclude.some(x => d.name.includes(x) || act.startsWith(x))) continue;
       if (!act || [...seen].some(s => act.startsWith(s.split(' ')[0]))) continue;
+      if (/^A1[12]/.test(d.atc || '') && DECL_SUPP.test(descr)) continue; // vitamine e minerali venduti anche come integratori
       seen.add(act);
       products.push(card(act in MONO ? act : norm(d.pa), d.aifaName || d.name, { atc: d.atc }));
     }
@@ -277,7 +280,7 @@
     // Integratore che contiene un farmaco: prodotto adulterato / medicinale non autorizzato
     const suppDrug = products.find(p => p.kind === 'drug' && (near(dlow, p.active, DECL_SUPP, 200) || near(dlow, norm(p.name), DECL_SUPP, 200)));
     const naturalDrug = products.find(p => p.kind === 'drug' && p.type !== 'otc' && (near(dlow, p.active, DECL_NATURAL, 150) || near(dlow, norm(p.name), DECL_NATURAL, 150)));
-    if (declaredSupp && suppDrug) {
+    if (declaredSupp && suppDrug && !/^(carnitina|levocarnitina|l-carnitina|diosmina|esperidina|melatonina|acido folico|colecalciferolo|cianocobalamina|coenzima|ubidecarenone|magnesio|potassio|ferro|zinco|acetilcisteina|lattoferrina|glucosamina|condroitina|ialuronico|bromelina|silimarina|policosanolo|monacolina)/i.test(String(suppDrug.active || suppDrug.pa || ''))) {
       const d = suppDrug;
       issue('supplement_with_drug', 35, 'Integratore che contiene un farmaco', `È presentato come integratore ma contiene ${d.active}: per legge è un medicinale. I prodotti così sono spesso adulterati e pericolosi.`, 'dlgs169');
     } else if (naturalDrug && !(declaredSupp && suppDrug)) {

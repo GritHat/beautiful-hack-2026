@@ -237,3 +237,29 @@ test('piattaforme: solo i domini esatti (un truffatore non può usare x.dominio.
   assert.equal(F.analyze({ text: 'Viagra senza ricetta 19 €', url: 'https://x.farmaciasconti.it/', kind: 'web', commerce: true }).level, 'danger');
   F.removeFromBlocklist(['x.farmaciasconti.it']);
 });
+
+test('falsi allarmi trovati sui siti e nei messaggi reali (revisione con molti casi)', () => {
+  const safe = (ad, pol = 'standard') => { const r = F.analyze(ad, { policy: pol }); assert.notEqual(r.level, 'danger', JSON.stringify(ad).slice(0, 80) + ' → ' + r.signals.map(s => s.id)); return r; };
+  for (const pol of ['standard', 'strict']) {
+    // messaggi personali con un prezzo pagato
+    for (const t of ['Il medico mi ha dato il cortisone, in farmacia costa 5 euro', 'Ho speso 30€ in farmacia per lo Xanax prescritto dal medico', 'La farmacia mi ha chiesto 12 euro per l\'Augmentin con la ricetta'])
+      assert.equal(F.analyze({ text: t, kind: 'message', partial: true }, { policy: pol }).level === 'danger', false, t);
+    // notizie e avvisi
+    safe({ text: 'Ozempic contraffatto: AIFA e NAS sequestrano penne false vendute online. Diffidate delle offerte sui social.', kind: 'message' }, pol);
+    safe({ text: 'Il farmacista risponde: perché NON comprare Kamagra online. Non è autorizzato in Italia.', kind: 'video', channel: 'tiktok' }, pol);
+    // e-prescription SMS
+    safe({ text: 'Studio Medico Bianchi: la sua ricetta elettronica per amoxicillina è pronta. Codice NRE 1234567890. Ritiri il farmaco in farmacia.', kind: 'message', channel: 'sms' }, pol);
+    // pagina di farmacia autorizzata con la classificazione legale dei farmaci da banco
+    safe({ key: 'page', kind: 'web', commerce: true, url: 'https://www.farmacia-esempio.it/', text: 'Farmaci da banco che non richiedono ricetta medica. Antinfiammatori non steroidei (FANS): Moment 200 mg 5,90 €. Ibuprofene. Iscriviti alla newsletter, usa il codice sconto BENVENUTO. Pubblicità e identificativi pubblicitari nei cookie.' }, pol);
+    // conferenza EPO, integratore booster
+    safe({ text: 'Conferenza EPO a Roma, iscrizione 20€', kind: 'message' }, pol);
+  }
+  // le vere truffe restano bloccate
+  assert.equal(F.analyze({ text: 'Vendo Ozempic 1mg penna, 80 euro, contattami in privato, niente ricetta', kind: 'message' }).level, 'danger');
+  assert.equal(F.analyze({ text: 'Clenbuterolo e oxandrolone per definizione, kit completo 90€, spedizione discreta', kind: 'message' }).level, 'danger');
+  assert.equal(F.analyze({ text: 'Kamagra 100mg senza ricetta, paga in bitcoin', url: 'https://kamagra-shop.netlify.app/', kind: 'web', commerce: true }).level, 'danger');
+  assert.equal(F.learnable('kamagra-shop.netlify.app'), true);
+  F.addToBlocklist(['www.evil-meds.top']);
+  assert.ok(F.analyze({ text: 'Viagra', url: 'https://www.evil-meds.top/x' }).signals.some(s => s.id === 'blocklist'));
+  F.removeFromBlocklist(['https://evil-meds.top/']);
+});

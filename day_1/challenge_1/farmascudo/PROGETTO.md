@@ -106,7 +106,8 @@ Funziona su Chrome, Edge, Brave, Thorium, Vivaldi, Opera e Chromium.
 
 ### App Android (`android/`, Kotlin)
 - **Schermate:** guscio nativo con tutte le schermate dell'app web, aperte dal centro di controllo o dalla copia interna senza centro. La prima schermata è **Controlla**.
-- **Protezione del telefono:** VPN locale che filtra solo i nomi dei siti (DNS). Si attiva con un tocco e protegge tutte le app, anche fuori casa e con i dati mobili.
+- **Protezione del telefono:** VPN locale che filtra solo i nomi dei siti (DNS). Si attiva con un tocco e protegge tutte le app, anche con i dati mobili.
+  - Fuori casa i siti già noti come pericolosi restano bloccati ovunque; i siti nuovi vengono controllati quando il centro di controllo è raggiungibile.
   - Il traffico non lascia il telefono.
   - I siti con nomi da farmacia li valuta il centro di controllo.
   - Ogni blocco produce una notifica con il motivo.
@@ -133,7 +134,7 @@ Funziona su Chrome, Edge, Brave, Thorium, Vivaldi, Opera e Chromium.
 | Voce | Web Speech API; fallback su speech-dispatcher (Linux), `say` (macOS), System.Speech (Windows); TextToSpeech su Android |
 | Messaggistica | Telegram Bot API (long polling), WhatsApp Cloud API |
 | Dati | Open data AIFA e Ministero della Salute |
-| Test | `node --test` (38 test su motore e pacchetti), JUnit per la VPN, Playwright con Chromium headless per i flussi dell'interfaccia |
+| Test | `node --test` (40 test su motore e pacchetti, con casi reali di farmacie, notizie, messaggi e truffe), JUnit per la VPN, Playwright con Chromium headless per i flussi dell'interfaccia, verifica su siti reali (16 siti leciti, 5 illeciti) |
 
 ---
 

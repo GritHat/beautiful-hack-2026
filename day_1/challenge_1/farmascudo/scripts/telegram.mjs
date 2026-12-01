@@ -27,6 +27,8 @@ export function startTelegram({ incoming, log = () => {} }) {
     while (!stopped) {
       try {
         const u = await api('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] });
+        // token sbagliato, un altro centro con lo stesso bot (409) o troppe richieste (429): attende invece di insistere
+        if (!u.ok) { log('  Telegram: ' + (u.description || u.error_code)); await new Promise(r => setTimeout(r, u.error_code === 429 ? (u.parameters?.retry_after || 5) * 1000 : 15000)); continue; }
         for (const up of u.result || []) {
           offset = up.update_id + 1;
           const m = up.message; if (!m) continue;
@@ -36,8 +38,10 @@ export function startTelegram({ incoming, log = () => {} }) {
           const photo = m.photo ? m.photo[m.photo.length - 1].file_id : m.document?.mime_type?.startsWith('image/') ? m.document.file_id : null;
           const video = m.video?.file_id || m.video_note?.file_id || (m.document?.mime_type?.startsWith('video/') ? m.document.file_id : null);
           api('sendChatAction', { chat_id: m.chat.id, action: 'typing' }).catch(() => {});
-          const reply = await incoming({ from, text, type: video ? 'video' : photo ? 'image' : 'text',
-            image: photo ? await download(photo).catch(() => null) : null, video: video ? await download(video).catch(() => null) : null })
+          const img = photo ? await download(photo).catch(() => null) : null, vid = video ? await download(video).catch(() => null) : null;
+          const reply = (photo && !img) || (video && !vid)
+            ? 'Non sono riuscito a scaricare il file 🙏 Riprova, oppure mandami uno screenshot più leggero o il testo dell\'annuncio.'
+            : await incoming({ from, text, type: video ? 'video' : photo ? 'image' : 'text', image: img, video: vid })
             .catch(() => 'Si è verificato un problema. Riprova tra poco. 🙏');
           await api('sendMessage', { chat_id: m.chat.id, text: toHtml(reply), parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => {});
         }

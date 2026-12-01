@@ -42,10 +42,13 @@ async function videoText(buf) {
     return [...lines].join('\n');
   } finally { rm(dir, { recursive: true, force: true }); }
 }
+let ocrQueue = Promise.resolve();
+const ocrSerial = fn => (ocrQueue = ocrQueue.then(fn, fn));
 async function ocr(buf) {
   const f = join(tmpdir(), 'fs-wa-' + randomBytes(6).toString('hex'));
   await writeFile(f, buf);
-  try { return await new Promise((res, rej) => execFile('tesseract', [f, '-', '-l', 'ita+eng'], { timeout: 60000 }, (e, out) => e ? rej(e) : res(out))); }
+  // una lettura alla volta: in parallelo tesseract può fallire e il bot risponderebbe "immagine illeggibile"
+  try { return await ocrSerial(() => new Promise((res, rej) => execFile('tesseract', [f, '-', '-l', 'ita+eng'], { timeout: 60000, env: { ...process.env, OMP_THREAD_LIMIT: '1' } }, (e, out) => e ? rej(e) : res(out)))); }
   finally { rm(f, { force: true }); }
 }
 
@@ -59,7 +62,7 @@ export function formatReply(r) {
   if (r.level === 'safe' && r.positives.length) L.push(r.positives.slice(0, 2).map(x => `• ${x}`).join('\n'));
   const p = r.product;
   if (p) {
-    L.push(`💊 *Cosa stai comprando*: ${p.name}\nSecondo l'annuncio: ${p.declared && p.declared !== 'Non indicato' ? p.declared.toLowerCase() : 'non indicato'}\nIn realtà: *${p.actual.toLowerCase()}* ${p.consistent ? '✅ classificazione corretta' : p.declared && p.declared.toLowerCase() === p.actual.toLowerCase() ? '❌ descrizione non conforme (promette cose che non può fare)' : '❌ classificazione non rispettata'}`);
+    L.push(`💊 *Cosa stai comprando*: ${p.name}\nSecondo l'annuncio: ${p.declared && p.declared !== 'Non indicato' ? p.declared.toLowerCase() : 'non indicato'}\nIn realtà: *${p.actual.toLowerCase()}* ${/ricetta/i.test(p.actual) && r.level === 'danger' && r.reasons.some(x => /senza ricetta|ricetta venduto online/i.test(x)) ? '❌ venduto senza ricetta' : p.consistent ? '✅ classificazione corretta' : p.declared && p.declared.toLowerCase() === p.actual.toLowerCase() ? '❌ descrizione non conforme (promette cose che non può fare)' : '❌ classificazione non rispettata'}`);
     if (!p.consistent && p.issues.length) L.push(p.issues.slice(0, 2).map(x => `❗ ${x}`).join('\n'));
     if (p.what) L.push(p.what);
     if (p.side?.length) L.push(`_Effetti collaterali:_ ${p.side.join('; ')}`);
@@ -115,7 +118,12 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
       rep = REPORT.build({ text: t, url: ctx.url, channel: ctx.channel, kind: ctx.kind || 'message', partial: true }, pol);
       rep._ad = { title: t.split('\n').find(l => l.trim().length > 8)?.trim().slice(0, 80) || 'Immagine', text: t, url: ctx.url, kind: rep.kind };
     } else if (url && text.trim().length < url.length + 25) {
-      rep = await analyzeSite(url, pol);
+      // Sito irraggiungibile, lento o pagina di errore: regole offline sull'indirizzo (lista nera, nomi di farmaci)
+      rep = await analyzeSite(url, pol).catch(() => null);
+      if (!rep) {
+        rep = REPORT.build({ text: [text, url.replace(/[-/._?=+]/g, ' ')].join('\n'), url, kind: 'web', partial: true }, pol);
+        if (!rep.pharma && rep.level === 'safe') return { reply: 'Non riesco ad aprire questo sito in questo momento 🙏\nMandami uno *screenshot* della pagina o il nome del prodotto, così ti dico se è sicuro.' };
+      }
       rep._ad = { title: F.hostOf(url), text: '', url, kind: 'web' };
     } else {
       rep = REPORT.build({ text, url, kind: url ? 'web' : 'message', partial: true }, pol);
@@ -123,6 +131,7 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
     }
     const host = F.hostOf(rep._ad.url || '');
     if (host && allowedHost(pol, host)) Object.assign(rep, { level: 'safe', reasons: [] });
+    else if (host && (pol.block || []).some(d => host === d || host.endsWith('.' + d))) Object.assign(rep, { level: 'danger', reasons: ['Sito bloccato da chi amministra', ...(rep.reasons || [])] });
     return { rep, reply: formatReply(rep) };
   }
 
@@ -144,6 +153,7 @@ export function createWhatsApp({ state, save, REPORT, F, analyzeSite, memberOf, 
     if (!['text', 'image', 'video'].includes(type)) return 'Mandami uno screenshot, una foto della confezione, un video, un link o un testo. 🙏';
     const img = image || (imageId ? await media(imageId).catch(() => null) : null);
     const vid = video || (videoId ? await media(videoId).catch(() => null) : null);
+    if ((imageId && !img) || (videoId && !vid)) return 'Non sono riuscito a scaricare il file 🙏 Riprova, oppure mandami uno screenshot più leggero o il testo dell\'annuncio.';
     // Testo già letto sul telefono (anteprima nell'app): stessa analisi di screenshot e video
     const { rep, reply } = kind === 'video' || kind === 'image'
       ? await (async () => { const ctx = F.inferContext(text); const pol = policyFor(link_.member); const r = REPORT.build({ text, url: ctx.url, channel: ctx.channel, kind: kind === 'video' ? 'video' : ctx.kind || 'message', partial: true }, pol);

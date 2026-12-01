@@ -57,6 +57,16 @@ Foto e video vengono letti dal centro con `tesseract` (lingua italiana) e `ffmpe
 
 **WhatsApp** è supportato con l'API ufficiale WhatsApp Business (`FS_WA_TOKEN`, `FS_WA_PHONE_ID`, `FS_WA_NUMBER`, `FS_WA_VERIFY`). Richiede però un account Business e un indirizzo HTTPS pubblico per il webhook (`/api/whatsapp/webhook`).
 
+**App Android** (`android/`): stesse schermate dell'app, con in più:
+- protezione del telefono con una VPN locale che controlla solo i nomi dei siti; si attiva con un tocco;
+- «Condividi → FarmaScudo», voce e notifiche del telefono.
+
+Si compila con `npm run android`, che produce `dist/installers/FarmaScudo.apk`. Servono Android SDK, JDK 17+ e Gradle 8, già installati in `~/Android/Sdk` e in `~/.local/share/fs-tools`.
+
+Il centro di controllo la distribuisce all'indirizzo `/dist/FarmaScudo.apk`. Dalla pagina di collegamento del QR, «Apri nell'app» collega il telefono con un tocco.
+
+Fuori casa i siti già noti come pericolosi restano bloccati ovunque; i siti nuovi vengono controllati quando il centro è raggiungibile.
+
 **Disinstallazione rapida per i test:**
 - Linux e macOS: `sh uninstall-all.sh` (o `npm run uninstall-all`; con `--keep-data` mantiene gruppo e dispositivi). Toglie servizi, processi, programma, dati, criteri dei browser e file `hosts`.
 - Windows: `%LOCALAPPDATA%\FarmaScudo\FarmaScudo.exe --uninstall`, oppure riapri l'installatore → «Disinstalla».

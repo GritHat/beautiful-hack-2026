@@ -36,6 +36,9 @@ class ShieldVpnService : VpnService() {
         private const val VADDR = "10.111.222.1"
         private const val VDNS = "10.111.222.2"
         @Volatile var running = false
+        @Volatile var instance: ShieldVpnService? = null
+        /** Regole cambiate nel centro (siti consentiti o bloccati): aggiorna subito. */
+        fun rulesChanged() { instance?.let { s -> s.lastRules = 0; s.decisions.clear(); Thread { s.refreshRules() }.start() } }
         var onState: ((Boolean) -> Unit)? = null
         fun start(ctx: Context) = ctx.startService(Intent(ctx, ShieldVpnService::class.java))
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, ShieldVpnService::class.java).setAction(ACTION_STOP))
@@ -63,9 +66,9 @@ class ShieldVpnService : VpnService() {
     private var block: Set<String> = emptySet()
     private var allow: Set<String> = emptySet()
     private var pharma = Regex("(farmac|pharm|pill|drug|viagra|cialis|kamagra|sildenafil|tadalafil|modafinil|ozempic|semaglut|steroid|anabol|dimagr)", RegexOption.IGNORE_CASE)
-    private val decisions = ConcurrentHashMap<String, Pair<Boolean, Long>>()
+    val decisions = ConcurrentHashMap<String, Pair<Boolean, Long>>()
     private val notified = ConcurrentHashMap<String, Long>()
-    @Volatile private var lastRules = 0L
+    @Volatile var lastRules = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         prefs = Prefs(this)
@@ -86,7 +89,7 @@ class ShieldVpnService : VpnService() {
         runCatching { b.addDisallowedApplication(packageName) }
         tun = b.establish() ?: run { stopSelf(); return }
         out = FileOutputStream(tun!!.fileDescriptor)
-        running = true; prefs.protect = true
+        running = true; prefs.protect = true; instance = this
         runCatching { cm.registerDefaultNetworkCallback(netCb) }
         lp?.let { privateDnsCheck(it) }
         onState?.invoke(true)
@@ -174,8 +177,8 @@ class ShieldVpnService : VpnService() {
         }
     }
 
-    private fun refreshRules() {
-        if (System.currentTimeMillis() - lastRules < 9 * 60_000 && block.isNotEmpty()) return
+    fun refreshRules() {
+        if (System.currentTimeMillis() - lastRules < 60_000 && block.isNotEmpty()) return
         val r = Hub.call(prefs.deviceHub(), "/api/site-rules", prefs.token()) ?: return
         prefs.rules = r.toString(); loadRules(r.toString()); lastRules = System.currentTimeMillis()
     }
@@ -191,6 +194,7 @@ class ShieldVpnService : VpnService() {
     }
 
     private fun shutdown() {
+        instance = null
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCb) }
         running = false
         runCatching { tun?.close() }

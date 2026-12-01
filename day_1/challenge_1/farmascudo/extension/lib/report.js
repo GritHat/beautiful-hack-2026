@@ -6,7 +6,8 @@
   'use strict';
   function build(ad, opts = {}) {
     const F = root.FarmaScudo, EDU = root.FarmaScudoEdu, PR = root.FarmaScudoPrices;
-    const r = F.analyze(ad, { policy: opts.policy });
+    ad = ad || {};
+    const r = F.analyze(ad, { policy: opts.policy, thresholds: opts.thresholds, blockMisleading: opts.blockMisleading });
     const ins = r.inspection && r.inspection.products.length ? r.inspection : null;
     const p0 = ins && ins.products[0];
     const cmp = PR ? PR.compare(ad, r) : null;

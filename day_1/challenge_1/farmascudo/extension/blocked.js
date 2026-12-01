@@ -1,4 +1,4 @@
-document.getElementById('h').focus(); document.getElementById('back').onclick = () => history.length > 2 ? history.go(-2) : window.close();
+document.getElementById('h').focus(); document.getElementById('back').onclick = () => (history.length > 1 ? history.back() : location.replace('about:blank'));
 
 document.getElementById('listen').onclick = e => { const b = e.currentTarget; fsSay(document.querySelector('.fs-box').innerText.replace(/[🛡️⚠️←🔊]/gu, ''), () => { b.textContent = 'Lettura non disponibile su questo computer'; }); };
 

@@ -114,4 +114,4 @@ export const updateManifest = (id, version, crxUrl) =>
   `<?xml version='1.0' encoding='UTF-8'?>\n<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>\n  <app appid='${id}'>\n    <updatecheck codebase='${crxUrl}' version='${version}' />\n  </app>\n</gupdate>\n`;
 
 /** Pacchetto del programma per gli installatori (senza video, test e stato locale). */
-export const PROGRAM_EXCLUDE = ['hub-data', 'node_modules', '.git', 'tests', 'dist', 'installer', 'FarmaScudo-demo.mp4', /(^|\/)_metadata(\/|$)/, /\.(log|tmp)$/];
+export const PROGRAM_EXCLUDE = ['hub-data', 'node_modules', '.git', 'tests', 'dist', 'installer', 'android', 'PROGETTO.md', 'FarmaScudo-demo.mp4', /(^|\/)_metadata(\/|$)/, /\.(log|tmp)$/];

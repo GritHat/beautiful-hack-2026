@@ -113,12 +113,12 @@ class MainActivity : ComponentActivity() {
         ShieldVpnService.onState = { on -> runOnUiThread { js("FSNative.onProtection && FSNative.onProtection('${if (on) "on" else "off"}')") } }
         tts = TextToSpeech(this) { s ->
             ttsReady = s == TextToSpeech.SUCCESS
-            if (ttsReady) tts?.language = Locale.ITALIAN
+            if (ttsReady && (tts?.setLanguage(Locale.ITALIAN) ?: -1) < 0) ttsReady = false
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) { if (id == "fs-last") runOnUiThread { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd()") } }
-            @Deprecated("") override fun onError(id: String?) { runOnUiThread { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd()") } }
+            @Deprecated("") override fun onError(id: String?) { if (id == "fs-last") runOnUiThread { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd()") } }
         })
         val fresh = savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         if (!(fresh && handleIntent(intent))) load()
@@ -219,6 +219,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun connect(hub: String, code: String) { prefs.hub = hub; runOnUiThread { load(if (code.isNotEmpty()) "?pair=$code" else "") } }
         @JavascriptInterface fun forget() { prefs.hub = ""; prefs.device = ""; runOnUiThread { web.loadUrl("$OFFLINE#scan") } }
         @JavascriptInterface fun setDevice(json: String) { prefs.device = json }
+        @JavascriptInterface fun rulesChanged() { ShieldVpnService.rulesChanged() }
 
         @JavascriptInterface fun protection() = if (ShieldVpnService.running) "on" else "off"
         @JavascriptInterface fun protect() = runOnUiThread {
@@ -230,7 +231,7 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun speak(text: String, rate: Double) = runOnUiThread {
             val t = tts ?: return@runOnUiThread
-            if (!ttsReady) { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd()"); return@runOnUiThread }
+            if (!ttsReady) { js("FSNative.onSpeakEnd && FSNative.onSpeakEnd('unavailable')"); return@runOnUiThread }
             t.setSpeechRate(rate.toFloat()); t.stop()
             val parts = text.split(Regex("(?<=[.!?;])\\s+")).filter { it.isNotBlank() }.ifEmpty { listOf(text) }
             parts.forEachIndexed { i, p -> t.speak(p, TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) "fs-last" else "fs-$i") }

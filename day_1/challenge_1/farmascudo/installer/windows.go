@@ -126,11 +126,21 @@ func cleanHosts() {
 		return
 	}
 	s := string(b)
-	if i := strings.Index(s, "# >>> FarmaScudo"); i >= 0 {
-		if j := strings.Index(s[i:], "# <<< FarmaScudo"); j >= 0 {
-			s = s[:i] + s[i+j+len("# <<< FarmaScudo"):]
-			_ = os.WriteFile(p, []byte(s), 0o644)
+	changed := false
+	for {
+		i := strings.Index(s, "# >>> FarmaScudo")
+		if i < 0 {
+			break
 		}
+		j := strings.Index(s[i:], "# <<< FarmaScudo")
+		if j < 0 {
+			break
+		}
+		s = s[:i] + s[i+j+len("# <<< FarmaScudo"):]
+		changed = true
+	}
+	if changed {
+		_ = os.WriteFile(p, []byte(s), 0o644)
 	}
 }
 
