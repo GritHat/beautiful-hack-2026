@@ -1004,8 +1004,8 @@
         <section class="card stack" aria-labelledby="prot-t">
           <h2 id="prot-t">Protezione su questo dispositivo</h2>
           <div data-region="layers2">${REGION.layers2()}</div>
-          <div class="layer"><div style="flex:1"><b class="small">Notifiche</b><div class="tiny">${'Notification' in window ? (Notification.permission === 'granted' ? 'Attive: ricevi un avviso quando viene bloccato qualcosa' : 'Non attive') : 'Non supportate da questo browser'}</div></div>
-            ${'Notification' in window && Notification.permission !== 'granted' ? `<button class="btn sm" data-act="notif">${ic('bell')} Attiva</button>` : ''}</div>
+          ${(() => { const [k, d] = notifState(); return `<div class="layer"><div style="flex:1"><b class="small">Notifiche</b><div class="tiny" id="notif-d" role="status">${esc(d)}</div></div>
+            ${k === 'on' ? `<span class="badge b-safe">${ic('check')} Attive</span><button class="btn sm" data-act="notif-test">${ic('bell')} Prova</button>` : k === 'off' ? `<button class="btn sm" data-act="notif">${ic('bell')} Attiva</button>` : `<span class="badge b-warning">Non attive</span>`}</div>`; })()}
           <p class="tiny">Il blocco di pubblicità e popup si attiva dal pannello dell'estensione (icona di FarmaScudo nel browser).</p>
         </section>
         <section class="card stack" aria-labelledby="adv-t">
@@ -1031,10 +1031,22 @@
         </section>
       </div>`;
   };
-  REGION.layers2 = () => [
-    ['Estensione del browser', st.ext ? `Attiva (v${esc(st.ext)})` : 'Non installata'],
-    ['Servizio di sistema', st.agent ? `Attivo · ${st.agent.systemBlock ? 'blocco di sistema attivo' : 'blocco di sistema non attivo (installa con --system)'} · ${st.agent.ocr ? 'legge gli screenshot' : 'screenshot: installa tesseract'}` : 'Non installato'],
-  ].map(([t, d]) => `<div class="layer"><div style="flex:1"><b class="small">${t}</b><div class="tiny">${d}</div></div>${/^(Non|Attivo ·.*non attivo)/.test(d) ? `<button class="btn sm" data-act="install">${ic('download')} Installa</button>` : `<span class="badge b-safe">${ic('check')}</span>`}</div>`).join('');
+  REGION.layers2 = () => {
+    const row = (t, d, ok, action = '') => `<div class="layer"><div style="flex:1"><b class="small">${t}</b><div class="tiny">${d}</div></div>${ok ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : action}</div>`;
+    if (mobile()) return row('Protezione del browser', st.proxy ? 'Attiva sulla rete di casa (proxy del centro di controllo)' : 'Da attivare nelle impostazioni Wi‑Fi', st.proxy, `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>`);
+    const a = st.agent;
+    return row('Estensione del browser', st.ext ? `Versione ${esc(st.ext)}: blocca siti, inserzioni, messaggi e video` : 'Non rilevata in questo browser (se l\'hai appena installata, ricarica la pagina)', !!st.ext, `<button class="btn sm" data-act="install">${ic('download')} Installa</button>`)
+      + row('Servizio di sistema', a ? `${a.mode === 'gestita' ? 'Collegato al centro di controllo' : 'Autonomo'} · ${a.ocr ? 'legge gli screenshot' : 'per leggere gli screenshot installa tesseract'}` : 'Non installato', !!a, `<button class="btn sm" data-act="install">${ic('download')} Installa</button>`)
+      + (a ? `<div class="layer"><div style="flex:1"><b class="small">Blocco per tutte le app</b><div class="tiny">${a.systemBlock ? 'Attivo: i siti in lista nera sono bloccati anche fuori dal browser' : 'Non attivo (facoltativo): blocca i siti in lista nera anche fuori dal browser. Si attiva reinstallando con l\'opzione «Blocco per tutte le app», che chiede la password di amministratore.'}</div></div>${a.systemBlock ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : `<span class="badge b-info">Facoltativo</span>`}</div>` : '');
+  };
+  /** Stato reale delle notifiche e cosa fare. */
+  function notifState() {
+    if (!('Notification' in window)) return ['na', 'Non supportate da questo browser'];
+    if (!window.isSecureContext) return ['insecure', `Il browser permette le notifiche solo da indirizzi sicuri: apri l'app da ${location.port ? `http://localhost:${location.port}` : 'http://localhost'}/app/ su questo computer.`];
+    if (Notification.permission === 'granted') return ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'];
+    if (Notification.permission === 'denied') return ['denied', 'Bloccate dal browser. Per attivarle: clicca il lucchetto (o l\'icona delle impostazioni) a sinistra dell\'indirizzo → Notifiche → Consenti, poi ricarica la pagina.'];
+    return ['off', 'Non ancora attive'];
+  }
 
   V.more = () => `${topbar('Altro', 'Tutte le funzioni')}
     <div class="stack">${visibleNav().filter(([id]) => !['home', 'scan', 'product', 'activity', 'group'].includes(id)).map(([id, l, i]) => `<button class="card click row" data-go="${id}" style="text-align:left;width:100%">${ic(i)} <b>${navLabel(l)}</b><span style="margin-left:auto" aria-hidden="true">→</span></button>`).join('')}</div>`;
@@ -1250,7 +1262,14 @@
       }
       case 'install-other': return installGuide(d.member, true);
       case 'recheck': { await detectLocal(); $('#ig-res').textContent = mobile() ? (st.proxy ? '✓ Protezione del browser attiva' : 'Non ancora attiva: controlla l\'indirizzo e che il telefono sia sulla rete di casa') : `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; refresh(); return; }
-      case 'notif': { if ('Notification' in window) await Notification.requestPermission(); return render(); }
+      case 'notif': {
+        let res = 'default';
+        try { res = await Promise.race([Notification.requestPermission(), sleep(15000).then(() => 'timeout')]); } catch { /* non supportato */ }
+        if (res === 'granted') { try { new Notification('FarmaScudo', { body: 'Notifiche attive: ti avviseremo quando blocchiamo qualcosa.', icon: 'icons/icon-192.png' }); } catch { /* ignora */ } announce('Notifiche attive'); }
+        else announce(res === 'denied' ? 'Notifiche bloccate dal browser' : 'Nessuna risposta dal browser: controlla l\'icona delle notifiche accanto all\'indirizzo', true);
+        render(); $('#notif-d')?.focus(); return;
+      }
+      case 'notif-test': { try { new Notification('FarmaScudo – prova', { body: 'Le notifiche funzionano.', icon: 'icons/icon-192.png' }); announce('Notifica di prova inviata'); } catch { announce('Notifica non riuscita', true); } return; }
       case 'save-adv': {
         st.adv.allow = $('#allow').value; st.adv.block = $('#block').value;
         if (canAdmin() && G()) { G().allow = st.adv.allow.split(/[\s,]+/).filter(Boolean); G().block = st.adv.block.split(/[\s,]+/).filter(Boolean); await saveGroup(); }

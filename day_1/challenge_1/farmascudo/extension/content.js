@@ -189,6 +189,7 @@
   }
 
   function banner(r, ok) {
+    if (ok) return okBadge(r);
     const b = document.createElement('div');
     b.className = 'fs-banner ' + (ok ? 'fs-banner-ok' : 'fs-banner-warn');
     b.setAttribute('role', 'status');
@@ -197,6 +198,23 @@
       + `<button aria-label="Chiudi">×</button><div class="fs-banner-more">${productHtml(r.product)}${pricesHtml(r.prices)}</div>`;
     b.querySelector('button').onclick = () => b.remove();
     document.documentElement.appendChild(b);
+  }
+
+  // Esito positivo: piccolo avviso nell'angolo che sparisce da solo (resta se ci passi sopra o lo apri)
+  function okBadge(r) {
+    const b = document.createElement('div');
+    b.className = 'fs-ok';
+    b.setAttribute('role', 'status');
+    b.innerHTML = `<span>✅ ${r.positives.length ? 'Venditore verificato' : 'Nessun problema'}</span>${r.product || r.prices ? '<button class="fs-ok-more" aria-expanded="false">Dettagli</button>' : ''}<div class="fs-ok-body" hidden>${esc(r.positives.join(' · '))}${productHtml(r.product)}${pricesHtml(r.prices)}</div>`;
+    document.documentElement.appendChild(b);
+    let keep = false, t;
+    const hide = () => { if (!keep) { b.classList.add('fs-ok-out'); setTimeout(() => b.remove(), 400); } };
+    const arm = ms => { clearTimeout(t); t = setTimeout(hide, ms); };
+    b.addEventListener('mouseenter', () => clearTimeout(t));
+    b.addEventListener('mouseleave', () => arm(1000));
+    b.addEventListener('focusin', () => clearTimeout(t));
+    b.querySelector('.fs-ok-more')?.addEventListener('click', e => { keep = true; clearTimeout(t); const body = b.querySelector('.fs-ok-body'); body.hidden = !body.hidden; e.target.setAttribute('aria-expanded', String(!body.hidden)); if (body.hidden) { keep = false; arm(1000); } });
+    arm(1500);
   }
 
   async function run() {

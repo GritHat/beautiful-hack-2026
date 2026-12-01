@@ -63,3 +63,12 @@
 .fs-box .fs-btn:not(.fs-primary) { background: #fff; color: #3a1515; border: 2px solid #b42727; }
 .fs-prices p { margin: 6px 0; }
 .fs-prices a { color: #0e5d57; font-weight: 700; }
+
+/* Esito positivo compatto: angolo in basso a destra, sparisce da solo */
+.fs-ok { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; max-width: min(360px, calc(100vw - 32px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 10px 14px; border-radius: 14px; background: #e1f4ea; color: #17643f; border: 2px solid #1b7349; font: 600 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 8px 24px rgba(0,0,0,.15); transition: opacity .35s, transform .35s; }
+.fs-ok-out { opacity: 0; transform: translateY(8px); }
+.fs-ok-more { background: none; border: 0; color: #0e5d57; font: 700 13px system-ui, sans-serif; text-decoration: underline; cursor: pointer; padding: 4px; }
+.fs-ok-body { flex-basis: 100%; font-weight: 500; max-height: 50vh; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .fs-ok { transition: none; } }
