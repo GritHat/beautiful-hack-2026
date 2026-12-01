@@ -61,6 +61,16 @@
       ],
       src: 'who',
     },
+    supplement: {
+      title: 'Integratori che promettono di curare',
+      risks: [
+        'Un integratore non cura le malattie: usarlo al posto delle cure può far peggiorare la malattia.',
+        'Non interrompere né ridurre i farmaci prescritti senza parlarne con il medico.',
+        'Prodotti venduti come "naturali" online possono contenere farmaci non dichiarati in etichetta.',
+        'Anche gli integratori possono avere effetti collaterali e interagire con i farmaci.',
+      ],
+      src: 'aifa',
+    },
     doping: {
       title: 'Steroidi e ormoni: doping venduto sui social',
       risks: [
@@ -116,10 +126,11 @@
    * @param {{simple?: boolean, audience?: 'child'|'teen'|'adult'|'senior'}} opts
    */
   function educate(r, opts = {}) {
-    const key = topicOf(r && r.drugs);
+    const onlySupplement = r && r.inspection && r.inspection.actual === 'supplement' && !(r.drugs || []).length;
+    const key = onlySupplement ? 'supplement' : topicOf(r && r.drugs);
     const t = TOPICS[key];
     const risks = [...t.risks];
-    if (key !== 'generic') risks.push(TOPICS.generic.risks[0]);
+    if (key !== 'generic' && key !== 'supplement') risks.push(TOPICS.generic.risks[0]);
     const n = opts.simple ? 2 : 4;
     const fact = FACTS[(key === 'ed' ? 1 : key === 'anti' || key === 'glp1' ? 2 : 0)];
     const quiz = QUIZ[r && r.kind === 'video' ? 3 : r && r.kind === 'message' ? 2 : r && r.kind === 'sponsored' ? 0 : 1];

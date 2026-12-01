@@ -1,0 +1,48 @@
+// FarmaScudo – canale Telegram (API ufficiale dei bot, gratuita).
+// Funziona in locale: il centro di controllo chiede i nuovi messaggi a Telegram (long polling),
+// quindi NON servono HTTPS, indirizzi pubblici né account Business.
+// Configurazione: crea un bot con @BotFather e avvia il centro con FS_TG_TOKEN=<token>.
+// Attivazione dal telefono collegato: link https://t.me/<bot>?start=<codice> → "Avvia" in Telegram.
+// Stessa analisi del canale WhatsApp: screenshot, foto, video, link e testi → rischio + classificazione + scheda prodotto.
+export const TG = { token: process.env.FS_TG_TOKEN || '', username: '', api: (process.env.FS_TG_API || 'https://api.telegram.org').replace(/\/$/, '') };
+export const tgConfigured = () => !!TG.token;
+
+export function startTelegram({ incoming, log = () => {} }) {
+  if (!TG.token) return null;
+  const api = (method, body) => fetch(`${TG.api}/bot${TG.token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}), signal: AbortSignal.timeout(method === 'getUpdates' ? 40000 : 30000) }).then(r => r.json());
+  const download = async fileId => {
+    const f = await api('getFile', { file_id: fileId });
+    if (!f.ok) return null;
+    const r = await fetch(`${TG.api}/file/bot${TG.token}/${f.result.file_path}`, { signal: AbortSignal.timeout(60000) });
+    return Buffer.from(await r.arrayBuffer());
+  };
+  // Formattazione: *grassetto* e _corsivo_ di WhatsApp → HTML di Telegram
+  const toHtml = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|\s)_([^_\n]+)_/g, '$1<i>$2</i>');
+
+  let offset = 0, stopped = false;
+  (async () => {
+    try { const me = await api('getMe'); TG.username = me.result?.username || ''; log(`  Canale Telegram attivo: @${TG.username}`); }
+    catch (e) { log('  Canale Telegram non raggiungibile: ' + e.message); }
+    while (!stopped) {
+      try {
+        const u = await api('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] });
+        for (const up of u.result || []) {
+          offset = up.update_id + 1;
+          const m = up.message; if (!m) continue;
+          const from = 'tg-' + m.chat.id;
+          const start = (m.text || '').match(/^\/start\s+([A-Za-z0-9]{6})/);
+          const text = start ? `ATTIVA ${start[1]}` : /^\/stop/.test(m.text || '') ? 'STOP' : (m.text || m.caption || '').replace(/^\/start\s*$/, '');
+          const photo = m.photo ? m.photo[m.photo.length - 1].file_id : m.document?.mime_type?.startsWith('image/') ? m.document.file_id : null;
+          const video = m.video?.file_id || m.video_note?.file_id || (m.document?.mime_type?.startsWith('video/') ? m.document.file_id : null);
+          api('sendChatAction', { chat_id: m.chat.id, action: 'typing' }).catch(() => {});
+          const reply = await incoming({ from, text, type: video ? 'video' : photo ? 'image' : 'text',
+            image: photo ? await download(photo).catch(() => null) : null, video: video ? await download(video).catch(() => null) : null })
+            .catch(() => 'Si è verificato un problema. Riprova tra poco. 🙏');
+          await api('sendMessage', { chat_id: m.chat.id, text: toHtml(reply), parse_mode: 'HTML', disable_web_page_preview: true }).catch(() => {});
+        }
+      } catch { await new Promise(r => setTimeout(r, 5000)); }
+    }
+  })();
+  return { stop: () => { stopped = true; } };
+}

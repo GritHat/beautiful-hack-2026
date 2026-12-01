@@ -42,6 +42,21 @@ Se FarmaScudo è già installato, offre **Aggiorna** e **Disinstalla**.
 - controlla al volo i siti con nomi da farmacia e aggiunge quelli illegali alla lista nera del gruppo;
 - per le pagine `https` il telefono mostra un errore di connessione e l'avviso arriva nell'app; le pagine `http` mostrano la schermata di blocco.
 
+**Canale Telegram** (consigliato: ufficiale, gratuito, funziona in locale senza HTTPS):
+1. In Telegram apri @BotFather → `/newbot` → ricevi il token.
+2. Avvia il centro con `FS_TG_TOKEN=<token> npm run start:lan`.
+3. Sul telefono collegato: sezione **Telegram** → «Attiva su Telegram» → **Avvia**.
+
+Da quel momento si possono mandare al bot screenshot, foto di confezioni, video, link o testi. La risposta è una sola e contiene:
+- livello di rischio;
+- classificazione: cosa dice l'annuncio e cos'è davvero il prodotto, e se la classificazione è rispettata;
+- scheda del prodotto: per cosa è approvato, effetti dimostrati, effetti collaterali e avvertenze;
+- rischi oppure alternative più economiche.
+
+Foto e video vengono letti dal centro con `tesseract` (lingua italiana) e `ffmpeg`: `sudo apt install tesseract-ocr tesseract-ocr-ita ffmpeg`. Nell'app, la sezione Telegram ha anche un'**anteprima** del canale che funziona senza bot.
+
+**WhatsApp** è supportato con l'API ufficiale WhatsApp Business (`FS_WA_TOKEN`, `FS_WA_PHONE_ID`, `FS_WA_NUMBER`, `FS_WA_VERIFY`). Richiede però un account Business e un indirizzo HTTPS pubblico per il webhook (`/api/whatsapp/webhook`).
+
 **Disinstallazione rapida per i test:**
 - Linux e macOS: `sh uninstall-all.sh` (o `npm run uninstall-all`; con `--keep-data` mantiene gruppo e dispositivi). Toglie servizi, processi, programma, dati, criteri dei browser e file `hosts`.
 - Windows: `%LOCALAPPDATA%\FarmaScudo\FarmaScudo.exe --uninstall`, oppure riapri l'installatore → «Disinstalla».
@@ -143,9 +158,12 @@ agent/                   servizio di sistema
 extension/               estensione MV3 (rules/ads.json: reti pubblicitarie)
 scripts/                 centro di controllo, build, aggiornamento dati
 demo/                    pagine di prova fittizie (in caso di problemi di rete)
-tests/                   34 test (motore, impacchettamento)
+tests/                   36 test (motore, impacchettamento)
 uninstall-all.sh         disinstallazione completa (test)
 app/game.js              gioco «Occhio alla truffa»
+scripts/telegram.mjs     canale Telegram (long polling, senza HTTPS)
+scripts/whatsapp.mjs     analisi dei messaggi dei canali e canale WhatsApp Business
+scripts/proxy.mjs        protezione del browser dei telefoni (proxy di filtro + proxy.pac)
 PITCH.md                 scaletta della demo dal vivo con i siti reali
 ```
 

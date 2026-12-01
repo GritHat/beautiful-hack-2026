@@ -142,7 +142,21 @@
       side: ['In genere ben tollerati; il ginseng può interagire con alcuni farmaci'], warn: ['Integratori "per lui" venduti online sono spesso adulterati con sildenafil o tadalafil non dichiarati (segnalazioni AIFA)'] },
   ];
 
-  const DECL_SUPP = /integrator[ei]|integrazione\s+alimentare|food\s+supplement|dietary\s+supplement/i;
+  // Solo il singolare descrive il prodotto ("integratore alimentare"); il plurale "Integratori" è il nome di una categoria
+  const DECL_SUPP = /\bintegratore\b|integrazione\s+alimentare|food\s+supplement|dietary\s+supplement/i;
+  // Voci di menu e categorie dei negozi: non descrivono il prodotto mostrato
+  const CATEGORY = /\b(farmaci|integratori|cosmetici|cosmesi|dermocosmesi|igiene|bellezza|mamma|bambin[oi]|neonat[oi]|infanzia|offerte|promozioni|saldi|novit[àa]|marche|brand|animali|veterinari[ao]|dispositivi|parafarmac[oi]|omeopatia|erboristeria|naturali?|sanitari[ao]|ortopedia|elettromedicali|alimentazione|sport|benessere|salute|solari|capelli|viso|corpo|contatti|chi\s+siamo|carrello|accedi|registrati|blog|home|categorie|reparti|servizi|prodotti|shop|negozio|faq|aiuto|spedizioni|resi|account|preferiti|cerca)\b/gi;
+  /** Toglie dal testo le righe che sono menu di navigazione (più categorie in poche parole) o singole voci di categoria. */
+  function stripNav(text) {
+    return String(text || '').split(/\n|\s{3,}|\s[|•·]\s/).filter(line => {
+      const words = line.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) return false;
+      const cats = (line.match(CATEGORY) || []).length;
+      if (cats >= 1 && words.length <= 2) return false;                 // "Integratori", "Offerte del mese"
+      if (cats >= 2 && (cats / words.length >= 0.34 || words.length <= 10)) return false; // "Farmaci Integratori Cosmetici Offerte"
+      return true;
+    }).join('\n');
+  }
   const DECL_NATURAL = /100\s*%\s*natural|naturale|erboristic|fitoterapic|a\s+base\s+di\s+erbe|senza\s+chimica/i;
   const DECL_OTC = /da\s+banco|\bOTC\b|\bSOP\b|senza\s+obbligo\s+di\s+(ricetta|prescrizione)/i;
   const DISEASE = /\b(cura|curano|guarisc[eo]|tratta|elimina|sconfigg[eo]|previen[ei]|combatte|abbassa|risolve)\b[^.!\n]{0,40}\b(diabete|glicemia|cancro|tumor[ei]?|ipertension[ei]|pressione\s+alta|colesterolo|covid|virus|depression[ei]|alzheimer|artrite|artrosi|disfunzione\s+erettile|impotenza|obesit[àa]|infezion[ei]|insonnia)/i;
@@ -197,6 +211,8 @@
   function inspect(ad, drugs = []) {
     const text = [ad.title, ad.text].filter(Boolean).join('\n');
     const low = norm(text);
+    // Testo senza menu e categorie: usato per capire come l'annuncio descrive il prodotto
+    const descr = stripNav(text), dlow = norm(descr);
     const products = [];
     const issues = [];
     const issue = (id, w, label, detail, src) => issues.push({ id, w, label, detail, source: SRC[src] || SRC.aifa });
@@ -237,7 +253,7 @@
     }
 
     // Integratori
-    const declaredSupp = DECL_SUPP.test(text);
+    const declaredSupp = DECL_SUPP.test(descr);
     for (const s of SUPP) {
       if (!s.re.test(text)) continue;
       if (MONO[s.key] && !exclude.includes(s.key)) continue; // venduta come farmaco (es. Circadin)
@@ -256,11 +272,11 @@
 
     const hasDrug = products.some(p => p.kind === 'drug');
     const hasSupp = products.some(p => p.kind === 'supplement');
-    const declared = declaredSupp ? 'supplement' : DECL_OTC.test(text) ? 'otc' : /farmaco|medicinale|foglio\s+illustrativo|\baic\b/i.test(text) ? 'drug' : DECL_NATURAL.test(text) ? 'natural' : '';
+    const declared = declaredSupp ? 'supplement' : DECL_OTC.test(descr) ? 'otc' : /farmaco|medicinale|foglio\s+illustrativo|\baic\b/i.test(descr) ? 'drug' : DECL_NATURAL.test(descr) ? 'natural' : '';
 
     // Integratore che contiene un farmaco: prodotto adulterato / medicinale non autorizzato
-    const suppDrug = products.find(p => p.kind === 'drug' && (near(low, p.active, DECL_SUPP, 200) || near(low, norm(p.name), DECL_SUPP, 200)));
-    const naturalDrug = products.find(p => p.kind === 'drug' && p.type !== 'otc' && (near(low, p.active, DECL_NATURAL, 150) || near(low, norm(p.name), DECL_NATURAL, 150)));
+    const suppDrug = products.find(p => p.kind === 'drug' && (near(dlow, p.active, DECL_SUPP, 200) || near(dlow, norm(p.name), DECL_SUPP, 200)));
+    const naturalDrug = products.find(p => p.kind === 'drug' && p.type !== 'otc' && (near(dlow, p.active, DECL_NATURAL, 150) || near(dlow, norm(p.name), DECL_NATURAL, 150)));
     if (declaredSupp && suppDrug) {
       const d = suppDrug;
       issue('supplement_with_drug', 35, 'Integratore che contiene un farmaco', `È presentato come integratore ma contiene ${d.active}: per legge è un medicinale. I prodotti così sono spesso adulterati e pericolosi.`, 'dlgs169');
@@ -300,7 +316,7 @@
     return out;
   }
 
-  const api = { inspect, lookup, MONO, BRANDS, SUPP, TYPES, SOURCES: SRC, atcLabel };
+  const api = { inspect, lookup, stripNav, MONO, BRANDS, SUPP, TYPES, SOURCES: SRC, atcLabel };
   root.FarmaScudoProducts = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

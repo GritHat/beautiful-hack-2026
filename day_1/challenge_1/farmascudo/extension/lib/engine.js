@@ -87,6 +87,7 @@
 
   // Tipo di contenuto: messaggi, video, inserzioni sponsorizzate, post, annunci, siti, email.
   const DRUG_HOST = /(kamagra|viagra|cialis|levitra|sildenafil|tadalafil|modafinil|armodafinil|tramadol|xanax|alprazolam|ozempic|semaglutide|mounjaro|cenforce|vidalista|fildena|clomid|accutane|isotretinoin)/i;
+  const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia/i;
   const EXPLICIT_SALE = ['no_prescription', 'payment', 'anonymous_ship', 'chat_only', 'private_seller', 'offplatform_cta', 'urgency'];
   // Siti di informazione e istituzionali: parlano di farmaci, non li vendono.
   const TRUSTED_INFO = /(^|\.)(gov\.it|salute\.gov\.it|aifa\.gov\.it|iss\.it|europa\.eu|who\.int|wikipedia\.org|treccani\.it|ansa\.it|repubblica\.it|corriere\.it|ilsole24ore\.com|lastampa\.it|rainews\.it|ilpost\.it|fanpage\.it|my-personaltrainer\.it|humanitas\.it|issalute\.it|msdmanuals\.com|nih\.gov|fda\.gov|ema\.europa\.eu)$/i;
@@ -279,7 +280,9 @@
     if (sponsored && rxDrugs.length) add('ad_rx', 25, 'Pubblicità di un farmaco con ricetta',
       'In Italia è vietato fare pubblicità al pubblico di medicinali che richiedono la prescrizione medica.', 'dlgs219');
     // Una farmacia autorizzata può elencare farmaci con ricetta (prenotazione, ritiro in farmacia): non è vendita illegale.
-    if (saleIntent && rxDrugs.length && !verifiedSeller) add('rx_online', registeredSeller ? 10 : 30, 'Farmaco con obbligo di ricetta venduto online',
+    // "Solo con ricetta", "prenota e ritira in farmacia": il sito rispetta la legge, non vende il farmaco online
+    const rxHandledLegally = RX_OK.test(text) && !signals.some(s => s.id === 'no_prescription');
+    if (saleIntent && rxDrugs.length && !verifiedSeller && !rxHandledLegally) add('rx_online', registeredSeller ? 10 : 30, 'Farmaco con obbligo di ricetta venduto online',
       `${rxDrugs.map(d => cap(d.name)).join(', ')}: in Italia online si possono vendere solo farmaci senza prescrizione (SOP/OTC).`, 'dlgs');
     if (saleIntent && unauthorized.length) add('unauthorized', 30, 'Farmaco non autorizzato in Italia',
       `${unauthorized.map(d => cap(d.name)).join(', ')} non compare nella banca dati AIFA dei medicinali autorizzati.`, 'aifa');
@@ -296,7 +299,9 @@
       add('domain', 15, 'Indirizzo web sospetto', `Il dominio "${host}" ha caratteristiche tipiche dei siti farmaceutici illegali.`, 'aifa');
 
     // Logo ministeriale (solo per negozi online, non per annunci social)
-    if (!onMarketplace && saleIntent && host && drugs.length) {
+    // Screenshot, foto e video mostrano solo una parte della pagina: logo e P.IVA possono essere fuori dall'immagine
+    const partial = !!ad.partial;
+    if (!onMarketplace && saleIntent && host && drugs.length && !partial) {
       if (hasLogo) positives.push({ id: 'logo', label: 'Logo comune UE / link al Ministero presente', w: -15 });
       else add('no_logo', 15, 'Manca il logo ministeriale', 'Ogni farmacia online autorizzata deve mostrare il logo comune UE collegato al sito del Ministero della Salute.', 'capsule');
     }
@@ -304,7 +309,7 @@
     // Partita IVA: confronto con elenchi ministeriali di farmacie e parafarmacie
     const registryLoaded = DATA.piva.size > 0;
     if (!piva.length) {
-      if (drugs.length && saleIntent && !authorizedSite) add('no_piva', 10, 'Nessuna Partita IVA indicata', 'Un venditore legale di farmaci è sempre identificabile tramite Partita IVA.', 'min');
+      if (drugs.length && saleIntent && !authorizedSite && !ad.partial) add('no_piva', 10, 'Nessuna Partita IVA indicata', 'Un venditore legale di farmaci è sempre identificabile tramite Partita IVA.', 'min');
     } else {
       for (const p of piva) {
         if (!p.valid) add('piva_invalid', 25, 'Partita IVA falsa', `La P.IVA ${p.value} non supera il controllo formale: è inventata.`, 'min');
@@ -318,7 +323,7 @@
     const caps = (text.match(/\b[A-Z]{4,}\b/g) || []).length;
     const bangs = (text.match(/!/g) || []).length;
     if (drugs.length && !longPage && (bangs >= 3 || caps >= 6)) add('style', 8, 'Testo urlato e poco professionale', 'Molte MAIUSCOLE e punti esclamativi: tipico degli annunci illeciti.', 'capsule');
-    if (drugs.length && saleIntent && !/foglietto|foglio\s+illustrativo|posologia|controindicaz|avvertenz|leggere\s+attentamente/i.test(text) && text.length < 600)
+    if (drugs.length && saleIntent && !ad.partial && !/foglietto|foglio\s+illustrativo|posologia|controindicaz|avvertenz|leggere\s+attentamente/i.test(text) && text.length < 600)
       add('no_info', 6, 'Mancano le informazioni sul farmaco', 'Nessun riferimento a foglietto illustrativo, posologia o avvertenze.', 'capsule');
 
     const raw = signals.reduce((a, s) => a + s.w, 0) + positives.reduce((a, p) => a + p.w, 0);

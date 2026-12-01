@@ -16,7 +16,9 @@ import { createRequire } from 'node:module';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import * as PACK from './pack.mjs';
-import { startProxy, pacFile } from './proxy.mjs';
+import { startProxy, pacFile, analyzeSite } from './proxy.mjs';
+import { createWhatsApp, waConfigured, ocrAvailable, ffmpegAvailable, WA } from './whatsapp.mjs';
+import { startTelegram, tgConfigured, TG } from './telegram.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
@@ -40,7 +42,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
 
 /* ------------------------------------------------------------ stato persistente */
-let state = { group: null, devices: [], pairs: {}, events: [], learned: [] };
+let state = { group: null, devices: [], pairs: {}, events: [], learned: [], whatsapp: {}, waLinks: {} };
 try { state = { ...state, ...JSON.parse(await readFile(STATE_FILE, 'utf8')) }; } catch { /* primo avvio */ }
 state.learned = (state.learned || []).filter(h => F.learnable(h));
 F.addToBlocklist(state.learned);
@@ -220,14 +222,35 @@ function learn(ev) {
   broadcast('blocklist', { add: [host] });
 }
 
+// Evento creato da un canale (WhatsApp): stesse regole di privacy degli altri dispositivi
+function channelEvent({ device, member, ad, rep }) {
+  const p = policyFor(member);
+  const shared = p.share || p.age === 'child';
+  const ev = { id: randomBytes(6).toString('hex'), time: Date.now(), deviceId: device, member, shared,
+    ad: shared ? { ...ad, text: String(ad.text || '').slice(0, 4000) } : { ...ad, title: '', text: '', url: ad.kind === 'web' ? ad.url : '' },
+    result: { level: rep.level, score: rep.score, kind: rep.kind, verdict: rep.verdict, reasons: rep.reasons.slice(0, 5), product: rep.product ? `${rep.product.actual}${rep.product.consistent ? '' : ': ' + rep.product.issues[0]}` : '' } };
+  state.events = [ev, ...state.events].slice(0, 500);
+  learn({ ad, result: ev.result }); save();
+  broadcast('event', ev);
+}
+const whatsapp = createWhatsApp({ state, save, REPORT, F, analyzeSite: (u, pol) => analyzeSite(u, REPORT, pol), memberOf, policyFor, onEvent: channelEvent, tgUser: () => TG.username });
+startTelegram({ incoming: whatsapp.incoming, log: m => console.log(m) });
+
 async function api(req, res, url) {
   const path = url.pathname;
+  // Webhook di WhatsApp (Meta): corpo grezzo per verificare la firma
+  if (path === '/api/whatsapp/webhook') {
+    const chunks = []; let n = 0;
+    for await (const c of req) { n += c.length; if (n > 2e6) { res.writeHead(413); return res.end(); } chunks.push(c); }
+    return whatsapp.webhook(req, res, url, Buffer.concat(chunks));
+  }
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE' }); return res.end(); }
   try {
     if (path === '/api/hello') {
       const local = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
       // Il percorso sul disco serve solo a chi usa questo computer (istruzioni per installare estensione e servizio)
-      return json(res, 200, { app: 'farmascudo-hub', version: '1.1', setup: !!state.group, lan: lanUrls(), https: !!TLS, proxy: proxy ? PROXY_PORT : null, ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
+      return json(res, 200, { app: 'farmascudo-hub', version: '1.1', setup: !!state.group, lan: lanUrls(), https: !!TLS, proxy: proxy ? PROXY_PORT : null,
+        whatsapp: waConfigured(), telegram: tgConfigured(), ocr: await ocrAvailable(), video: await ffmpegAvailable(), ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
     }
 
     // Prima configurazione: crea il gruppo e registra questo dispositivo come amministratore.
@@ -269,6 +292,15 @@ async function api(req, res, url) {
     const dev = auth(req, url);
     if (!dev) return json(res, 401, { error: 'Dispositivo non collegato' });
 
+    // Canale WhatsApp: attivazione dal telefono collegato, stato, anteprima (anche senza credenziali Meta)
+    if (path === '/api/whatsapp/link' && req.method === 'POST') return json(res, 200, { configured: waConfigured(), telegram: tgConfigured(), ...whatsapp.linkFor(dev) });
+    if (path === '/api/whatsapp/status') { const l = whatsapp.linkedFor(dev.id); return json(res, 200, { configured: waConfigured(), telegram: tgConfigured(), tgBot: TG.username ? '@' + TG.username : null, linked: l.length > 0, channels: l, number: WA.number ? '+' + WA.number : null }); }
+    if (path === '/api/whatsapp/preview' && req.method === 'POST') {
+      const b = await body(req);
+      const from = 'anteprima-' + dev.id;
+      state.whatsapp[from] ||= { device: dev.id, member: dev.member, since: Date.now(), preview: true };
+      return json(res, 200, { reply: await whatsapp.incoming({ from, text: String(b.text || '').slice(0, 20000), type: 'text', kind: ['image', 'video'].includes(b.kind) ? b.kind : '' }) });
+    }
     if (path === '/api/me') {
       // Chi non amministra vede solo il tipo di protezione e sé stesso (non le altre persone del gruppo)
       const g = state.group;

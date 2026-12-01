@@ -171,3 +171,33 @@ test('dominio con il nome di un farmaco: è un negozio anche senza carrello visi
   const r = F.analyze({ url: 'https://www.kamagra-esempio-shop.com/', kind: 'web', commerce: false, text: 'Kamagra oral jelly 100 mg, spedizione discreta' });
   assert.equal(r.level, 'danger');
 });
+
+test('screenshot di una farmacia online: il menu "Integratori" non rende il farmaco un integratore', () => {
+  const text = `https://www.farmacia-esempio.it/medicinali/nurofen-influenza-e-raffreddore-24-compresse
+Newsletter - Buono da 5€ Codici sconto
+Categorie Il nostro brand Benessere Integratori Cosmetici Farmaci da banco Veterinaria Raffreddore, gola e tosse
+Home > Farmaci da Banco > Raffreddore, Gola e Tosse > Febbre e Influenza
+Nurofen Influenza e Raffreddore 200 mg + 30 mg 24 Compresse Rivestite,
+antinfiammatorio e antidolorifico contro influenza, raffreddore, febbre e mal di testa
+Farmaco da banco
+24 pz € 11,49 -44% Prezzo di listino € 20,70
+Disponibile Spedizione Gratuita da 18,99 €
+Quantità 1 Aggiungi al carrello`;
+  const ctx = F.inferContext(text);
+  const r = F.analyze({ text, url: ctx.url, channel: ctx.channel, kind: ctx.kind, partial: true });
+  assert.equal(r.inspection.declared, 'otc');
+  assert.equal(r.inspection.actual, 'otc');
+  assert.equal(r.inspection.issues.length, 0);
+  assert.equal(r.level, 'safe');
+  // Un vero integratore resta un integratore, anche con il menu
+  const supp = F.analyze({ text: 'Integratori\nMelatonina 1 mg integratore alimentare 60 compresse 7,90 €', partial: true });
+  assert.equal(supp.inspection.declared, 'supplement');
+  // E un integratore con dentro un farmaco resta una truffa
+  assert.equal(F.analyze({ text: 'Farmaci Integratori Offerte\nVigorMax integratore alimentare con sildenafil 50 mg, effetto immediato', partial: true }).level, 'danger');
+});
+
+test('"solo con ricetta in farmacia" non è vendita illegale', () => {
+  const r = F.analyze({ text: 'Viagra 50 mg disponibile solo con ricetta medica: prenota e ritira in farmacia. 4 compresse 29,00 €', kind: 'web', url: 'https://farmacia-esempio.it/v', commerce: true });
+  assert.ok(!r.signals.some(s => s.id === 'rx_online'));
+  assert.notEqual(r.level, 'danger');
+});

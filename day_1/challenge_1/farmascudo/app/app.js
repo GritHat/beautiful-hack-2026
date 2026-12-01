@@ -263,7 +263,7 @@
   function announce(msg, urgent = false) { const el = $(urgent ? '#sr-alert' : '#sr-status'); el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 50); }
 
   /* ------------------------------------------------------------ navigazione */
-  const NAV = [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['product', 'Prodotto', 'pill'], ['activity', 'Attività', 'activity'],
+  const NAV = [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['product', 'Prodotto', 'pill'], ['whatsapp', 'Telegram', 'send'], ['activity', 'Attività', 'activity'],
     ['group', null, 'users'], ['learn', 'Impara', 'grad'], ['sources', 'Fonti e dati ufficiali', 'book'], ['settings', 'Impostazioni', 'settings']];
   const navLabel = l => l || (G()?.mode === 'family' ? 'Famiglia' : G()?.mode === 'org' ? 'Persone e dispositivi' : 'Dispositivi');
   const visibleNav = () => NAV.filter(([id]) => id !== 'group' || canWatch());
@@ -285,7 +285,7 @@
     const tabs = TABS();
     $('#tabbar').style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
     $('#tabbar').innerHTML = tabs.map(([id, l, i]) => {
-      const on = st.route === id || (id === 'more' && ['learn', 'sources', 'settings', 'more'].includes(st.route));
+      const on = st.route === id || (id === 'more' && ['learn', 'sources', 'settings', 'more', 'whatsapp'].includes(st.route));
       return `<button class="${on ? 'active' : ''}" data-go="${id}" ${on ? 'aria-current="page"' : ''}>${ic(i)}<span>${navLabel(l).split(' ')[0]}</span></button>`;
     }).join('');
   }
@@ -341,11 +341,12 @@
       mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa: blocca i siti pericolosi in tutti i browser e le app del telefono' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi, ti guidiamo noi' : 'Non disponibile: il centro di controllo va avviato per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
         : ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : 'Estensione non rilevata in questo browser. Se l\'hai appena installata, ricarica questa pagina (F5).', st.ext ? 'ok' : 'todo'],
       ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.systemBlock ? 'blocco di sistema per tutti i browser e le app' : 'notifiche e cartella screenshot'} · modalità ${esc(st.agent.mode)}` : mobile() ? 'Non disponibile sul telefono' : 'Non installato', st.agent ? 'ok' : mobile() ? 'na' : 'todo'],
+      ...(mobile() ? [['chat', 'Canale Telegram', st.wa?.linked ? 'Attivo: mandagli screenshot, foto, video, link o testi' : st.hub.whatsapp || st.hub.telegram ? 'Da attivare con un tocco' : 'Anteprima disponibile nella sezione Telegram', st.wa?.linked ? 'ok' : st.hub.whatsapp || st.hub.telegram ? 'todo' : 'na']] : []),
       ['link', 'Centro di controllo', st.dev && st.hub.ok ? `${MODES[G()?.mode || 'personal']?.label || ''} · ${plural(st.devices.length || 1, 'dispositivo', 'dispositivi')}` : st.dev ? 'Non raggiungibile in questo momento' : 'Non collegato', st.dev && st.hub.ok ? 'ok' : st.dev ? 'todo' : 'na'],
     ];
     return L.map(([i, t, d, s]) => `<div class="card layer-card ${s}"><span class="lc-ic" aria-hidden="true">${ic(i)}</span><div><b>${t}</b><p class="small muted">${d}</p></div>
       <span class="badge ${s === 'ok' ? 'b-safe' : s === 'todo' ? 'b-warning' : 'b-info'}">${s === 'ok' ? `${ic('check')} Attivo` : s === 'todo' ? 'Da completare' : 'Non disponibile'}</span>
-      ${s === 'todo' ? `<button class="btn sm" data-act="install">${ic('download')} Come attivarlo</button>` : ''}</div>`).join('');
+      ${s === 'todo' ? (i === 'chat' ? `<button class="btn sm" data-go="whatsapp">${ic('chat')} Attiva</button>` : `<button class="btn sm" data-act="install">${ic('download')} Come attivarlo</button>`) : i === 'chat' && s === 'na' ? `<button class="btn sm" data-go="whatsapp">${ic('chat')} Prova</button>` : ''}</div>`).join('');
   };
   REGION.stats = () => {
     const devScanned = st.devices.reduce((a, d) => a + (d.stats?.scanned || 0), 0);
@@ -543,7 +544,7 @@
     const ctx = F.inferContext(text);
     const kind = kindHint === 'video' ? 'video' : ctx.kind || kindHint || '';
     const channel = ctx.channel || (kind === 'video' ? 'tiktok' : '');
-    const ad = { text, url: ctx.url, channel, kind, source: `${label}${channel && CH[channel] ? ' · ' + CH[channel].label : ''}`, title: text.split('\n').map(s => s.trim()).find(s => s.length > 8)?.slice(0, 70) || label };
+    const ad = { text, url: ctx.url, channel, kind, partial: true, source: `${label}${channel && CH[channel] ? ' · ' + CH[channel].label : ''}`, title: text.split('\n').map(s => s.trim()).find(s => s.length > 8)?.slice(0, 70) || label };
     const item = checkManual(ad);
     $(OUT).innerHTML = `${preview}${ocrBox(text, fromOcr, kind, channel, ctx)}${OUT === '#pr-out' ? productResult(item) : analysisView(item, true)}`;
     afterResult(item);
@@ -652,6 +653,80 @@
       ${c.sellerVerified ? `<p class="saving ok" style="margin-top:10px">${ic('check')}<span>Il venditore di questo annuncio risulta autorizzato (logo UE o P.IVA negli elenchi del Ministero).</span></p>` : ''}
     </section>`;
   }
+
+  /* ----------------------------------------------- canale WhatsApp */
+  const waFormat = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|\s)_([^_\n]+)_/g, '$1<i>$2</i>').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, '<br>');
+  st.waChat = st.waChat || [];
+  V.whatsapp = () => {
+    const w = st.wa || {};
+    return `${topbar('FarmaScudo su Telegram', 'Manda uno screenshot, una foto, un video, un link o un testo: ricevi subito il livello di rischio e cos\'è davvero il prodotto')}
+    <div class="grid g-2" style="align-items:start">
+      <section class="card stack" aria-labelledby="wa-t">
+        <h2 id="wa-t">${ic('send')} Il tuo canale</h2>
+        ${!st.dev ? '<p class="small">Collega prima questo dispositivo al centro di controllo.</p>'
+          : w.linked ? `<p class="saving ok">${ic('check')}<span><b>Attivo su ${w.channels.map(c => c === 'telegram' ? 'Telegram' : 'WhatsApp').join(' e ')}</b>${w.number && w.channels.includes('whatsapp') ? ` · scrivi a ${esc(w.number)}` : ''}${w.tgBot && w.channels.includes('telegram') ? ` · chatta con ${esc(w.tgBot)}` : ''}. Per disattivarlo scrivi STOP in chat.</span></p>`
+          : w.configured || w.telegram ? `<p class="small">Un tocco e il canale è pronto: si apre la chat con il messaggio di attivazione già pronto, tu premi <b>Invia</b> (o <b>Avvia</b> su Telegram).</p>
+              ${w.telegram ? `<button class="btn primary big xl" data-act="wa-activate" data-ch="tg">${ic('send')} Attiva su Telegram</button>` : ''}
+              ${w.configured ? `<button class="btn ${w.telegram ? '' : 'primary big xl'}" data-act="wa-activate" data-ch="wa">${ic('chat')} Attiva su WhatsApp</button>` : ''}
+              <p id="wa-res" class="small" role="status"></p>`
+          : canAdmin() ? `<p class="notice warn">${ic('alert')}<span>Il bot Telegram di FarmaScudo non è ancora configurato. Ci vuole un minuto e funziona in locale, senza HTTPS.</span></p>
+              <ol class="small install-steps">
+                <li>In Telegram apri <b>@BotFather</b>, scrivi <span class="kbd">/newbot</span> e scegli un nome (es. «FarmaScudo di Casa»): ricevi un <b>token</b>.</li>
+                <li>Riavvia il centro di controllo con il token: <pre class="cmd" tabindex="0">FS_TG_TOKEN=&lt;token&gt; npm run start:lan</pre></li>
+                <li>Per leggere foto e video inviati in chat installa sul computer del centro: <span class="kbd">sudo apt install tesseract-ocr tesseract-ocr-ita ffmpeg</span></li>
+              </ol>
+              <details><summary class="small">In alternativa: WhatsApp (richiede account Business e un indirizzo HTTPS pubblico)</summary><ol class="small install-steps">
+                <li>Su <b>developers.facebook.com</b> crea un'app «Business» con il prodotto <b>WhatsApp</b>: annota l'ID del numero e crea un token permanente.</li>
+                <li>Rendi il centro raggiungibile in https (es. <span class="kbd">cloudflared tunnel --url http://localhost:8080</span>) e imposta il webhook <span class="kbd">https://&lt;indirizzo&gt;/api/whatsapp/webhook</span>.</li>
+                <li>Avvia con <span class="kbd">FS_WA_TOKEN=… FS_WA_PHONE_ID=… FS_WA_NUMBER=39… FS_WA_VERIFY=…</span></li>
+              </ol></details>`
+          : '<p class="small">Chi amministra deve ancora configurare il bot Telegram di FarmaScudo. Intanto puoi provarlo qui accanto.</p>'}
+        <h3>Cosa ti risponde</h3>
+        <ul class="small risks"><li><b>Livello di rischio</b>: alto, medio o basso, con i motivi</li><li><b>Classificazione del prodotto</b>: cosa dice l'annuncio e cos'è davvero (farmaco con ricetta, da banco o integratore), e se la rispetta</li>
+          <li><b>Scheda del prodotto</b>: a cosa serve, effetti collaterali, avvertenze</li><li><b>Cosa fare</b>: rischi spiegati o alternative più economiche e sicure</li></ul>
+      </section>
+      <section class="card wa-chat" aria-labelledby="wa-p">
+        <div class="wa-head"><span class="wa-av" aria-hidden="true">${ic('shieldCheck')}</span><div><b id="wa-p">FarmaScudo</b><small>${w.telegram && w.tgBot ? esc(w.tgBot) + ' · ' : ''}anteprima: stessa analisi del bot Telegram</small></div></div>
+        <div class="wa-msgs" id="wa-msgs" aria-live="polite">${REGION.wamsgs()}</div>
+        <form class="wa-input" id="wa-form">
+          <label class="sr-only" for="wa-text">Messaggio</label>
+          <textarea id="wa-text" rows="1" placeholder="Scrivi un testo o incolla un link…"></textarea>
+          <label class="iconbtn" for="wa-img" title="Foto o screenshot">${ic('image')}<span class="sr-only">Invia una foto o uno screenshot</span></label><input id="wa-img" type="file" accept="image/*" class="sr-only">
+          <label class="iconbtn" for="wa-vid" title="Video">${ic('video')}<span class="sr-only">Invia un video</span></label><input id="wa-vid" type="file" accept="video/*" class="sr-only">
+          <button class="btn primary" type="submit">${ic('send')}<span class="sr-only">Invia</span></button>
+        </form>
+      </section>
+    </div>`;
+  };
+  REGION.wamsgs = () => (st.waChat.length ? st.waChat : [{ me: false, html: 'Ciao! 👋 Mandami uno <b>screenshot</b>, una <b>foto della confezione</b>, un <b>video</b>, un <b>link</b> o il <b>testo</b> di un annuncio: ti dico se è sicuro e cos\'è davvero il prodotto.' }])
+    .map(m => `<div class="wa-msg ${m.me ? 'me' : ''}">${m.img ? `<img src="${m.img}" alt="Immagine inviata">` : ''}${m.html}</div>`).join('');
+  async function waSend(text, kind = 'text', img = null) {
+    if (!text.trim()) return;
+    st.waChat.push({ me: true, html: kind === 'text' ? esc(text) : kind === 'video' ? '🎬 Video' : '📷 Immagine', img });
+    st.waChat.push({ me: false, html: '<span class="wa-typing">FarmaScudo sta controllando…</span>' });
+    $('#wa-msgs').innerHTML = REGION.wamsgs(); $('#wa-msgs').scrollTop = 1e9;
+    let reply;
+    try { reply = (await hubFetch('/api/whatsapp/preview', { method: 'POST', body: JSON.stringify({ text, kind }) })).reply; }
+    catch (e) { reply = 'Centro di controllo non raggiungibile: ' + e.message; }
+    st.waChat[st.waChat.length - 1] = { me: false, html: waFormat(reply) };
+    if ($('#wa-msgs')) { $('#wa-msgs').innerHTML = REGION.wamsgs(); $('#wa-msgs').scrollTop = 1e9; }
+    if (st.settings.speak) speak(reply.replace(/[*_]/g, ''));
+  }
+  async function waMedia(file) {
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    let text = '', thumb = null;
+    st.waChat.push({ me: false, html: `<span class="wa-typing">Leggo ${isVideo ? 'il video' : 'l\'immagine'} sul telefono…</span>` });
+    $('#wa-msgs').innerHTML = REGION.wamsgs();
+    try {
+      if (isVideo) { const frames = await videoFrames(file, 6); thumb = frames[0].toDataURL('image/jpeg', .5); const lines = new Set(); for (const f of frames) (await ocr(forOcr(f))).text.split('\n').map(x => x.trim()).filter(x => x.length > 2).forEach(x => lines.add(x)); text = [...lines].join('\n'); }
+      else { const img = new Image(); img.src = URL.createObjectURL(file); await once(img, 'load'); const c = toCanvas(img); thumb = c.toDataURL('image/jpeg', .5); text = (await ocr(forOcr(c))).text; URL.revokeObjectURL(img.src); }
+    } catch { /* OCR non disponibile */ }
+    st.waChat.pop();
+    if (!text.trim()) { st.waChat.push({ me: false, html: 'Non riesco a leggere il testo. Prova con un\'immagine più nitida, oppure scrivimi il testo. 🙏' }); $('#wa-msgs').innerHTML = REGION.wamsgs(); return; }
+    waSend(text, isVideo ? 'video' : 'image', thumb);
+  }
+  async function waStatus() { if (st.dev && st.hub.ok) { try { st.wa = await hubFetch('/api/whatsapp/status'); } catch { /* offline */ } } }
 
   /* ----------------------------------------------- verifica del prodotto */
   V.product = () => `${topbar('Cosa stai comprando?', 'Fotografa la confezione, carica uno screenshot o scrivi il nome: ti diciamo se è un farmaco o un integratore, a cosa serve davvero e se l\'annuncio dice il vero')}
@@ -1035,9 +1110,10 @@
   }
 
   /* ------------------------------------------------------- render & eventi */
-  const TITLES = { home: 'Scudo', scan: 'Controlla', product: 'Prodotto', activity: 'Attività', group: 'Persone e dispositivi', learn: 'Impara', sources: 'Fonti', settings: 'Impostazioni', more: 'Altro' };
+  const TITLES = { home: 'Scudo', scan: 'Controlla', product: 'Prodotto', whatsapp: 'Telegram', activity: 'Attività', group: 'Persone e dispositivi', learn: 'Impara', sources: 'Fonti', settings: 'Impostazioni', more: 'Altro' };
   function render() {
     if (st.route === 'group' && !canWatch()) st.route = 'home';
+    if (st.route === 'whatsapp' && !st.waLoaded) { st.waLoaded = true; waStatus().then(() => st.route === 'whatsapp' && render()); }
     renderNav();
     $('#main').innerHTML = (V[st.route] || V.home)();
     document.title = `${TITLES[st.route] || 'Scudo'} – FarmaScudo`;
@@ -1160,6 +1236,18 @@
       case 'del-member': { G().members = G().members.filter(m => m.id !== d.id); await saveGroup(); await loadDevices(); layer(''); return render(); }
       case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') render(); });
       case 'install': return mobile() ? phoneGuide() : installGuide();
+      case 'wa-activate': {
+        try {
+          const r = await hubFetch('/api/whatsapp/link', { method: 'POST', body: '{}' });
+          const url = t.dataset.ch === 'tg' ? r.tg : r.url;
+          if (!url) { $('#wa-res').textContent = 'Canale non configurato.'; return; }
+          window.open(url, '_blank');
+          $('#wa-res').textContent = t.dataset.ch === 'tg' ? 'Si è aperto Telegram: premi Avvia. Attendo la conferma…' : 'Si è aperto WhatsApp: premi Invia. Attendo la conferma…';
+          for (let i = 0; i < 60 && !(st.wa && st.wa.linked); i++) { await sleep(2000); await waStatus(); }
+          if (st.wa?.linked) { announce('Canale FarmaScudo attivo'); render(); }
+        } catch (err) { $('#wa-res').textContent = err.message; }
+        return;
+      }
       case 'install-other': return installGuide(d.member, true);
       case 'recheck': { await detectLocal(); $('#ig-res').textContent = mobile() ? (st.proxy ? '✓ Protezione del browser attiva' : 'Non ancora attiva: controlla l\'indirizzo e che il telefono sia sulla rete di casa') : `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; refresh(); return; }
       case 'notif': { if ('Notification' in window) await Notification.requestPermission(); return render(); }
@@ -1185,9 +1273,13 @@
       }
     }
   });
-  document.addEventListener('submit', e => { if (e.target.id === 'em-form') { e.preventDefault(); saveMember(e.target); } });
+  document.addEventListener('submit', e => {
+    if (e.target.id === 'em-form') { e.preventDefault(); saveMember(e.target); }
+    if (e.target.id === 'wa-form') { e.preventDefault(); const t = $('#wa-text').value; $('#wa-text').value = ''; waSend(t); }
+  });
   document.addEventListener('change', e => {
     if (['ck-file', 'ck-video', 'pr-file'].includes(e.target.id)) return readFile(e.target.files[0]);
+    if (e.target.id === 'wa-img' || e.target.id === 'wa-vid') { const f = e.target.files[0]; e.target.value = ''; return waMedia(f); }
     if (e.target.name === 'age' && e.target.form?.id === 'em-form' && $('#em-policy')) {
       const a = AGES[e.target.value];
       $('#em-policy').value = a.policy; $('#em-unlock').value = a.unlock;
@@ -1382,6 +1474,7 @@
     if (mobile()) {
       await step('Controllo di screenshot, foto e video', async () => [true, 'Da qualsiasi app: Condividi → FarmaScudo (installa l\'app dal menu del browser: "Aggiungi a schermata Home")']);
       await step('Protezione del browser', async () => st.proxy ? [true, 'Attiva sulla rete di casa'] : st.hub.proxy ? [false, 'Da attivare nelle impostazioni Wi‑Fi: ti guidiamo noi'] : [null, 'Disponibile quando il centro di controllo è avviato per la rete locale']);
+      await step('Canale Telegram', async () => { await waStatus(); return st.wa?.linked ? [true, 'Attivo: mandagli screenshot, foto, video, link o testi'] : st.hub.whatsapp || st.hub.telegram ? [false, `Da attivare con un tocco: «Attiva su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}»`] : [null, 'Non ancora configurato da chi amministra: puoi provarlo nell\'anteprima']; });
     } else {
       await step('Protezione del browser', async () => st.ext ? [true, `Estensione attiva (v${st.ext})`] : [false, 'Da installare: ti guidiamo noi tra un attimo']);
       await step('Servizio di sistema', async () => {
@@ -1411,6 +1504,7 @@
     if (st.settings.speak) speak($('#onb-t').textContent + '. ' + $('#onb-p').textContent);
     const finish = () => { history.replaceState(null, '', location.pathname + '#home'); st.route = 'home'; layer(''); render(); connectStream(); };
     $('#onb-go').onclick = finish;
+    if (mobile() && (st.hub.whatsapp || st.hub.telegram) && !st.wa?.linked) { box.insertAdjacentHTML('beforeend', `<button class="btn ghost light-ghost" id="onb-wa">${ic('chat')} Attiva FarmaScudo su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}</button>`); $('#onb-wa').onclick = () => { finish(); go('whatsapp'); }; }
     $('#onb-install')?.addEventListener('click', () => { finish(); mobile() ? phoneGuide() : installGuide(); });
   }
 
