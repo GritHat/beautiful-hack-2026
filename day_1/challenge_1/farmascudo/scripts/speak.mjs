@@ -18,8 +18,8 @@ export function speakText(text, { rate = 1 } = {}) {
   if (!t) return Promise.resolve(false);
   stopSpeaking();
   const os = platform();
-  const [cmd, args] = os === 'linux' ? ['spd-say', ['-l', 'it', '-r', String(Math.round((rate - 1) * 100)), '-w', t]]
-    : os === 'darwin' ? ['say', ['-r', String(Math.round(180 * rate)), t]]
+  const [cmd, args] = os === 'linux' ? ['spd-say', ['-l', 'it', '-r', String(Math.round((rate - 1) * 100)), '-w', '--', t]]
+    : os === 'darwin' ? ['say', ['-r', String(Math.round(180 * rate)), '--', t]]
       : os === 'win32' ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         'Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ' +
         '$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like "it*" } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; ' +

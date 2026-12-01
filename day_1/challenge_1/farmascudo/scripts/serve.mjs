@@ -291,6 +291,9 @@ async function api(req, res, url) {
     // Lettura ad alta voce con la voce del sistema: solo per l'app aperta su questo stesso computer
     if ((path === '/api/speak' || path === '/api/speak/stop') && req.method === 'POST') {
       if (!/^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress || '')) return json(res, 403, { error: 'solo da questo computer' });
+      // solo l'app di FarmaScudo: un sito qualsiasi aperto nel browser non può far parlare il computer
+      const o = req.headers.origin;
+      if ((o && o !== `${TLS ? 'https' : 'http'}://${req.headers.host}`) || !/application\/json/.test(req.headers['content-type'] || '')) return json(res, 403, { error: 'origine non autorizzata' });
       if (path === '/api/speak/stop') { stopSpeaking(); return json(res, 200, { ok: true }); }
       const b = await body(req);
       return json(res, 200, { ok: await speakText(b.text, { rate: +b.rate || 1 }) });
@@ -314,12 +317,13 @@ async function api(req, res, url) {
     if (path.startsWith('/api/learned/') && req.method === 'DELETE') {
       if (roleOf(dev) !== 'admin') return json(res, 403, { error: 'Solo chi amministra' });
       const host = decodeURIComponent(path.slice('/api/learned/'.length)).toLowerCase().replace(/^www\./, '');
+      if (!F.learnable(host) || !state.learned.some(h => h === host || h === 'www.' + host)) return json(res, 400, { error: 'Sito non presente tra quelli imparati' });
       state.learned = state.learned.filter(h => h !== host && h !== 'www.' + host);
       F.removeFromBlocklist([host]);
       if (state.group) state.group.allow = [...new Set([...(state.group.allow || []), host])];
       for (const [k] of sites.cache) if (k === host || k.endsWith('.' + host)) sites.cache.delete(k);
       if (proxy) for (const [k] of proxy.cache) if (k === host || k.endsWith('.' + host)) proxy.cache.delete(k);
-      save(); broadcast('group', state.group);
+      save(); broadcast('group', {});
       return json(res, 200, { ok: true, learned: state.learned });
     }
 
@@ -394,7 +398,8 @@ async function api(req, res, url) {
       state.events = [ev, ...state.events].slice(0, 500);
       if (result.level === 'danger') dev.stats.blocked++; else if (result.level === 'warning') dev.stats.warned++;
       dev.stats.scanned++;
-      learn({ ad, result }, { page: b.ad?.page === true });
+      // la lista nera impara solo dal servizio di sistema (analisi della pagina intera fatta dall'estensione)
+      learn({ ad, result }, { page: b.ad?.page === true && dev.type === 'agent' });
       save();
       broadcast('event', ev);
       return json(res, 200, { ok: true });

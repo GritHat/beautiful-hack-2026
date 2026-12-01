@@ -229,3 +229,11 @@ test('motori di ricerca, social e marketplace: mai in lista nera e mai bloccati 
   assert.equal(F.analyze({ text: 'Sponsorizzato · Kamagra 100mg senza ricetta, spedizione discreta', url: 'https://kamagra-it.com', kind: 'sponsored' }).level, 'danger');
   assert.equal(F.learnable('localhost'), false); assert.equal(F.isPlatform('localhost'), false);
 });
+
+test('piattaforme: solo i domini esatti (un truffatore non può usare x.dominio.it o tim.shop)', () => {
+  for (const h of ['x.farmaciasconti.it', 't.viagrasubito.it', 'live.pillole.it', 'tim.shop', 'brave.pharmacy', 'google-farmacia.com', 'amazon-pillole.it']) assert.equal(F.isPlatform(h), false, h);
+  for (const h of ['www.google.it', 'google.com', 'm.facebook.com', 'wa.me', 'bit.ly', 'www.amazon.it', 'x.com', 't.me', 'www.salute.gov.it']) assert.equal(F.isPlatform(h), true, h);
+  F.addToBlocklist(['x.farmaciasconti.it']);
+  assert.equal(F.analyze({ text: 'Viagra senza ricetta 19 €', url: 'https://x.farmaciasconti.it/', kind: 'web', commerce: true }).level, 'danger');
+  F.removeFromBlocklist(['x.farmaciasconti.it']);
+});

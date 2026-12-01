@@ -765,5 +765,8 @@ body.g-open > :not(.g-root) { display: none !important; }
 .onb .box > .row { justify-content: center; }
 @media (max-width: 480px) { .onb h1 { font-size: 1.9rem; } .onb { padding: 16px; } }
 
-.btn.speaking { background: var(--brand); color: #fff; border-color: var(--brand); }
+.btn.speaking { background: var(--brand); color: var(--bg); border-color: var(--brand); }
+:root:not([data-theme="dark"]) .btn.speaking { color: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.speaking { color: var(--bg); } }
+.pane-t:focus { outline: none; } .pane-t:focus-visible { outline: 3px solid var(--brand); outline-offset: 4px; border-radius: 6px; }
 .toast.info .ti { background: var(--info-soft); color: var(--info); }

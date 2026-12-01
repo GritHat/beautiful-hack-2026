@@ -92,7 +92,17 @@
   // Siti di informazione e istituzionali: parlano di farmaci, non li vendono.
   // Motori di ricerca, social, marketplace, servizi e siti istituzionali: mai in lista nera e mai bloccati per intero
   // (ospitano contenuti di altri: si valutano i singoli annunci, post e link, non il sito).
-  const PLATFORM = /(^|\.)(google|googleusercontent|gstatic|googleapis|bing|duckduckgo|yahoo|ecosia|qwant|yandex|startpage|baidu|brave|search\.brave|facebook|fb|instagram|tiktok|youtube|youtu|whatsapp|telegram|t|messenger|wikipedia|wikimedia|amazon|ebay|subito|vinted|etsy|aliexpress|temu|shein|x|twitter|threads|reddit|linkedin|pinterest|snapchat|apple|icloud|microsoft|live|outlook|office|msn|android|samsung|mozilla|cloudflare|akamai|github|gitlab|openai|claude|anthropic|chatgpt|gmail|yahoomail|libero|virgilio|tim|vodafone|windtre|iliad|poste|paypal|satispay|trovaprezzi|prezzifarmaco|idealo|kelkoo|glovo|deliveroo|justeat|booking|tripadvisor)\.[a-z]{2,}(\.[a-z]{2})?$|(^|\.)(gov\.it|gov|europa\.eu|who\.int|edu)$/i;
+  const PLATFORM_DOMAINS = new Set(('google.com google.it google.co.uk google.de google.fr google.es google.ch google.at google.nl google.be google.pt google.com.br ' +
+    'gstatic.com googleusercontent.com googleapis.com googlesyndication.com googleadservices.com doubleclick.net gmail.com youtube.com youtu.be ' +
+    'bing.com duckduckgo.com yahoo.com yahoo.it search.yahoo.com ecosia.org qwant.com yandex.com yandex.ru startpage.com search.brave.com baidu.com ' +
+    'facebook.com fb.com fb.me messenger.com instagram.com threads.net whatsapp.com wa.me telegram.org t.me tiktok.com x.com twitter.com t.co ' +
+    'reddit.com linkedin.com lnkd.in pinterest.com pinterest.it snapchat.com discord.com discord.gg twitch.tv signal.org bsky.app vk.com ok.ru ' +
+    'bit.ly tinyurl.com goo.gl linktr.ee medium.com blogspot.com wordpress.com github.com github.io gitlab.com netlify.app vercel.app ' +
+    'wikipedia.org wikimedia.org amazon.it amazon.com amazon.de amazon.fr amazon.es ebay.it ebay.com subito.it vinted.it etsy.com aliexpress.com temu.com shein.com ' +
+    'apple.com icloud.com microsoft.com live.com outlook.com office.com msn.com android.com samsung.com mozilla.org cloudflare.com akamaized.net cloudfront.net ' +
+    'openai.com chatgpt.com claude.ai anthropic.com libero.it virgilio.it tim.it vodafone.it windtre.it iliad.it poste.it paypal.com satispay.com ' +
+    'trovaprezzi.it prezzifarmaco.it idealo.it kelkoo.it glovoapp.com deliveroo.it justeat.it booking.com tripadvisor.it').split(' '));
+  const PLATFORM = { test: h => { h = String(h || '').toLowerCase().replace(/\.$/, ''); if (/(^|\.)(gov\.it|europa\.eu|who\.int)$/.test(h)) return true; for (const d of PLATFORM_DOMAINS) if (h === d || h.endsWith('.' + d)) return true; return false; } };
   const TRUSTED_INFO = /(^|\.)(gov\.it|salute\.gov\.it|aifa\.gov\.it|iss\.it|europa\.eu|who\.int|wikipedia\.org|treccani\.it|ansa\.it|repubblica\.it|corriere\.it|ilsole24ore\.com|lastampa\.it|rainews\.it|ilpost\.it|fanpage\.it|my-personaltrainer\.it|humanitas\.it|issalute\.it|msdmanuals\.com|nih\.gov|fda\.gov|ema\.europa\.eu)$/i;
   const SALE_INTENT = /vend[oi]|cedo|svend|regal[oa]|prezz|€|\beuro\b|ordin[ai]|compra|acquist|disponibil|spedi|pagament|offert|scont|promo|link|scrivimi|contattami|consegn|carrello|t\.me|wa\.me|codice/i;
   const KIND_OF = { whatsapp: 'message', telegram: 'message', messenger: 'message', signal: 'message', sms: 'message',
@@ -414,7 +424,7 @@
 
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-  const api = { analyze, loadData, addToBlocklist, removeFromBlocklist, isPlatform: h => PLATFORM.test(String(h || '').toLowerCase()), addAuthorized, learnable, TRUSTED_INFO, validPiva, hostOf, deobfuscate, inferContext, parsePrice, SOURCES: SRC, KINDS, POLICIES,
+  const api = { analyze, loadData, addToBlocklist, removeFromBlocklist, isPlatform: h => PLATFORM.test(h), addAuthorized, learnable, TRUSTED_INFO, validPiva, hostOf, deobfuscate, inferContext, parsePrice, SOURCES: SRC, KINDS, POLICIES,
     isAuthorizedSite: h => [...AUTHORIZED_SITES].some(d => h === d || h.endsWith('.' + d)),
     RULES: RULES.map(r => ({ id: r.id, w: r.w, label: r.label, source: SRC[r.src] })),
     get stats() { return { piva: DATA.piva.size, drugs: DATA.drugsFirst.size, blocklist: DATA.blocklist.size, meta: DATA.meta }; },

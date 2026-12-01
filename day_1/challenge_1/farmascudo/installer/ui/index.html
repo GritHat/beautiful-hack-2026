@@ -197,7 +197,7 @@
   toggle($('#a-speak'), on => { reading = on; if (on) setTimeout(readScreen, voices.length || !voice ? 0 : 600); else hush(); });
   toggle($('#a-big'), on => document.documentElement.classList.toggle('big', on));
   toggle($('#a-hc'), on => document.documentElement.classList.toggle('hc', on));
-  if (!voice) $('#a-speak').hidden = true;
+  
   for (const id of ['a-big', 'a-hc']) { try { if (localStorage.getItem('fsi.' + id)) $('#' + id).click(); } catch {} }
   function options() {
     const browsers = [...document.querySelectorAll('#browsers input:checked')].map(i => i.value);

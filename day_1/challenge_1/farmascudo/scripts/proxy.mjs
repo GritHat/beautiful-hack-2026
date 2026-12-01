@@ -7,24 +7,56 @@
 //    di connessione e l'avviso arriva nell'app FarmaScudo.
 // Il PAC termina con "DIRECT": fuori dalla rete di casa il telefono naviga normalmente.
 import { createServer, request as httpRequest } from 'node:http';
-import { connect } from 'node:net';
+import { connect, BlockList, isIP } from 'node:net';
+import { lookup } from 'node:dns/promises';
 
 export const PHARMA_HOST = /(farmac|pharm|pill|drug|meds?\b|\brx|rx[a-z]|viagra|cialis|kamagra|levitra|modafinil|tramadol|xanax|ozempic|semaglut|mounjaro|dimagr|slim|diet|integrator|supplement|sildenafil|tadalafil|steroid|anabol|testoster|sonnifer|ricetta)/i;
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|.*\.local$)/i;
 
 /** Scarica una pagina pubblica e ne estrae testo, segnali di negozio e link al Ministero (come l'estensione). */
-export async function fetchPage(url, timeout = 6000) {
-  const u = new URL(url);
+// Indirizzi interni (rete di casa, questo computer): il centro non li apre mai per conto di altri (SSRF)
+const INTERNAL = new BlockList();
+for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['224.0.0.0', 3]]) INTERNAL.addSubnet(a, p, 'ipv4');
+for (const [a, p] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]]) INTERNAL.addSubnet(a, p, 'ipv6');
+function internalIp(ip) {
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (m) ip = m[1];
+  return INTERNAL.check(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+}
+async function assertPublic(u) {
   if (!/^https?:$/.test(u.protocol) || PRIVATE.test(u.hostname)) throw new Error('indirizzo non consentito');
-  const r = await fetch(u, { signal: AbortSignal.timeout(timeout), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) FarmaScudo/1.1', 'Accept-Language': 'it-IT,it;q=0.9' } });
-  if (PRIVATE.test(new URL(r.url || url).hostname)) throw new Error('indirizzo non consentito');
-  const html = (await r.text()).slice(0, 800000);
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (!addrs.length || addrs.some(a => internalIp(a.address))) throw new Error('indirizzo non consentito');
+}
+
+/** Scarica una pagina pubblica e ne estrae testo, segnali di negozio e link al Ministero (come l'estensione). */
+export async function fetchPage(url, timeout = 6000) {
+  let u = new URL(url), r;
+  const signal = AbortSignal.timeout(timeout);
+  for (let hop = 0; ; hop++) {
+    await assertPublic(u);
+    r = await fetch(u, { signal, redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) FarmaScudo/1.1', 'Accept-Language': 'it-IT,it;q=0.9' } });
+    const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
+    if (!loc) break;
+    if (hop >= 5) throw new Error('troppi reindirizzamenti');
+    r.body?.cancel().catch(() => {});
+    u = new URL(loc, u);
+  }
+  url = u.href;
+  const type = r.headers.get('content-type') || '';
+  if (type && !/html|xml|text/i.test(type)) throw new Error('non è una pagina web');
+  // lettura con un limite di dimensione (mai pagine enormi in memoria)
+  const reader = r.body.getReader(); const parts = []; let n = 0;
+  while (n < 800000) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; }
+  reader.cancel().catch(() => {});
+  const html = new TextDecoder().decode(Buffer.concat(parts).subarray(0, 800000));
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<header[\s\S]*?<\/header>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
   const commerce = /aggiungi al carrello|add to cart|acquista ora|buy now|checkout|carrello|"@type"\s*:\s*"(Product|Offer)"/i.test(html) || (text.match(/(€|\$|EUR|USD)\s?\d+([.,]\d{2})?|\d+([.,]\d{2})?\s?(€|EUR)/g) || []).length >= 3;
   const links = (html.match(/href="[^"]*salute\.gov\.it[^"]*"/gi) || []).join(' ');
   const body = text.length > 20000 ? text.slice(0, 15000) + ' ' + text.slice(-5000) : text;
-  const title = (html.match(/<title[^>]*>([^<]{1,120})/i) || [])[1]?.trim() || new URL(r.url || url).hostname;
-  return { url: r.url || url, title, text: body, commerce, html: links };
+  const title = (html.match(/<title[^>]*>([^<]{1,120})/i) || [])[1]?.trim() || new URL(url).hostname;
+  return { url, title, text: body, commerce, html: links };
 }
 
 /** Scarica una pagina e la analizza come farebbe l'estensione (negozio o pagina informativa, logo, P.IVA). */

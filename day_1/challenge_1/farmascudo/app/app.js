@@ -167,7 +167,7 @@
     const opts = { policy: m?.policy || 'standard' };
     if (st.adv.custom) opts.thresholds = { block: st.adv.block_t, warn: st.adv.warn_t };
     const host = F.hostOf(ad.url || '');
-    const allow = st.adv.allow.split(/[\s,]+/).filter(Boolean);
+    const allow = [...st.adv.allow.split(/[\s,]+/), ...(G()?.allow || [])].filter(Boolean);
     const r = F.analyze(ad, opts);
     if (host && allow.some(a => host === a || host.endsWith('.' + a))) { r.level = 'safe'; r.action = 'allow'; r.verdict = 'Sito consentito da te'; }
     return r;
@@ -280,17 +280,17 @@
     }
     return false;
   }
-  let speakMode = null, speakTimer = null;
+  let speakMode = null, speakTimer = null, speakGen = 0;
   function speakState(btn, on) {
     if (!btn) return;
-    if (on) { btn.dataset.label = btn.dataset.label || btn.innerHTML; btn.innerHTML = `${ic('x')} Ferma`; btn.classList.add('speaking'); btn.setAttribute('aria-pressed', 'true'); }
-    else if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; btn.classList.remove('speaking'); btn.setAttribute('aria-pressed', 'false'); }
+    if (on) { btn.dataset.label = btn.dataset.label || btn.innerHTML; btn.innerHTML = `${ic('x')} Ferma`; btn.classList.add('speaking'); }
+    else if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; btn.classList.remove('speaking'); }
   }
   function stopSpeak() {
-    clearTimeout(speakTimer);
+    clearTimeout(speakTimer); speakGen++;
     if (hasTTS && !NATIVE) speechSynthesis.cancel();
     if (speakMode === 'native') NATIVE.stopSpeak();
-    if (speakMode === 'sys') systemVoice('', true);
+    if (speakMode === 'sys' || speakMode === 'wait') systemVoice('', true);
     speakMode = null;
     $$('.speaking').forEach(b => speakState(b, false));
   }
@@ -298,8 +298,11 @@
     stopSpeak();
     if (!String(text || '').trim()) return;
     speakState(btn, true);
+    const gen = speakGen;
     if (NATIVE) { speakMode = 'native'; NATIVE.speak(String(text), st.settings.simple ? .92 : 1); window.FSNative.onSpeakEnd = () => { speakMode = null; speakState(btn, false); }; return; }
+    speakMode = 'wait';
     const voices = await browserVoices();
+    if (gen !== speakGen) return;
     if (voices.length) {
       const it = voices.find(v => /^it/i.test(v.lang) && v.localService) || voices.find(v => /^it/i.test(v.lang));
       const parts = sentences(text);
@@ -312,7 +315,10 @@
       speechSynthesis.resume();
       return;
     }
-    if (await systemVoice(text)) { speakMode = 'sys'; speakTimer = setTimeout(() => { speakMode = null; speakState(btn, false); }, 1500 + String(text).length * 75); return; }
+    const sysOk = await systemVoice(text);
+    if (gen !== speakGen) { if (sysOk) systemVoice('', true); return; }
+    speakMode = null;
+    if (sysOk) { speakMode = 'sys'; speakTimer = setTimeout(() => { speakMode = null; speakState(btn, false); }, 1500 + String(text).length * 75); return; }
     speakState(btn, false);
     notice(mobile() ? 'La lettura ad alta voce non è disponibile: attiva la sintesi vocale nelle impostazioni di accessibilità del telefono.'
       : 'Il browser non ha voci per leggere. Installa la protezione (servizio di sistema) su questo computer, oppure avvia il browser con l\'opzione --enable-speech-dispatcher.');
@@ -324,10 +330,14 @@
     el.innerHTML = `<span class="ti" aria-hidden="true">${ic('info')}</span><p class="small" style="flex:1">${esc(msg)}</p><button class="tx" aria-label="Chiudi avviso">${ic('x')}</button>`;
     el.querySelector('.tx').onclick = () => el.remove();
     $('#toasts').prepend(el);
-    setTimeout(() => el.remove(), 12000);
+    const drop = () => { if (el.contains(document.activeElement)) $('#main h1')?.focus(); el.remove(); };
+    el.querySelector('.tx').onclick = drop;
+    let tm = setTimeout(drop, 12000);
+    el.onmouseenter = el.onfocusin = () => clearTimeout(tm);
+    el.onmouseleave = () => { tm = setTimeout(drop, 6000); };
   }
   window.FSSpeak = { speak, stop: stopSpeak };
-  const speakBtn = (text, label = 'Ascolta') => `<button class="btn sm" data-speak="${esc(text)}" aria-pressed="false">${ic('volume')} ${label}</button>`;
+  const speakBtn = (text, label = 'Ascolta') => `<button class="btn sm" data-speak="${esc(text)}">${ic('volume')} ${label}</button>`;
   function announce(msg, urgent = false) { const el = $(urgent ? '#sr-alert' : '#sr-status'); el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 50); }
 
   /* ------------------------------------------------------------ navigazione */
@@ -360,6 +370,7 @@
     }).join('');
   }
   function go(r, focus = true) {
+    if ($('#layer').innerHTML && !$('.onb')) layer('');
     st.route = ALIAS[r] || r;
     r = st.route;
     if (routeOf() !== r) history.replaceState(null, '', '#' + r);
@@ -479,10 +490,10 @@
         <div class="row wrap" style="margin-top:10px">${['msg-xanax', 'tt-ozempic', 'ad-hcq', 'web-tachipirina'].map(id => { const a = FS_SAMPLE(id); return `<button class="chip" data-sample="${id}">${ic('text')} ${esc(a.title.slice(0, 28))}${a.title.length > 28 ? '…' : ''}</button>`; }).join('')}</div>`)}
       <p class="tiny" style="margin-top:8px">${ic('lock')} Testi, immagini e video vengono letti su questo dispositivo. La stessa verifica avviene in automatico su siti, inserzioni e messaggi.</p>
     </section>
-    <div id="ck-out" aria-live="polite" aria-label="Risultato del controllo">${emptySplit()}</div>`;
+    <div id="ck-out" role="region" aria-label="Risultato del controllo">${emptySplit()}</div>`;
 
   const PANES = { safe: ['shieldCheck', 'È sicuro comprarlo?'], prod: ['pill', 'Cos\'è davvero il prodotto?'] };
-  const paneHead = (k, id) => `<h2 class="pane-t" id="${k}-${id}">${ic(PANES[k][0])} ${PANES[k][1]}</h2>`;
+  const paneHead = (k, id) => `<h2 class="pane-t" tabindex="-1" id="${k}-${id}">${ic(PANES[k][0])} ${PANES[k][1]}</h2>`;
   function emptySplit() {
     return `<div class="split">
       <section class="card pane empty-pane" aria-labelledby="safe-e">${paneHead('safe', 'e')}<p class="small muted">Livello di rischio, venditore, canale di vendita e cosa fare.</p></section>
@@ -490,9 +501,9 @@
     </div>`;
   }
   /** Risultato unico: a sinistra la sicurezza dell'acquisto, a destra la scheda del prodotto. */
-  function splitResult(item) {
+  function splitResult(item, compact = true) {
     return `<div class="split">
-      <section class="card pane" aria-labelledby="safe-${item.id}">${paneHead('safe', item.id)}${safetyPane(item)}</section>
+      <section class="card pane" aria-labelledby="safe-${item.id}">${paneHead('safe', item.id)}${safetyPane(item, compact)}</section>
       <section class="card pane" aria-labelledby="prod-${item.id}">${paneHead('prod', item.id)}${productPane(item)}</section>
     </div>`;
   }
@@ -597,16 +608,16 @@
     URL.revokeObjectURL(url);
     return out;
   }
-  function manualFallback(preview) {
-    $(OUT).innerHTML = `<div class="card">${preview}<div class="notice warn" role="alert">${ic('alert')}<div><b>Non riesco a leggere il testo</b><p class="small">La lettura delle immagini non è disponibile (manca la connessione e i file locali non sono installati). Scrivi qui sotto le parole che vedi e controllo io.</p></div></div>
+  function manualFallback(preview, msg = '') {
+    $(OUT).innerHTML = `<div class="card">${preview}<div class="notice warn" role="alert">${ic('alert')}<div><b>Non riesco a leggere il testo</b><p class="small">${msg ? esc(msg) + ' ' : ''}La lettura delle immagini non è disponibile (manca la connessione e i file locali non sono installati). Scrivi qui sotto le parole che vedi e controllo io.</p></div></div>
       <label class="lbl" for="ck-manual" style="margin-top:12px">Testo che vedi</label><textarea id="ck-manual"></textarea>
       <button class="btn primary" data-act="manual" style="margin-top:10px">${ic('shieldCheck')} Controlla</button></div>`;
     $('#ck-manual').focus();
   }
-  function ocrBox(text, fromOcr, kind, channel, ctx) {
+  function ocrBox(text, fromOcr, kind, channel, ctx, label = 'Screenshot') {
     return `<details class="ocr"><summary>${ic('text')} Testo letto ${fromOcr ? 'dall\'immagine' : '(esempio)'}${ctx.channel || kind ? ` · ${[CH[channel]?.label, KIND[kind]?.one].filter(Boolean).join(' · ')}` : ''}</summary>
         <label class="sr-only" for="ocr-text">Testo letto, modificabile</label><textarea id="ocr-text" rows="4">${esc(text.trim())}</textarea>
-        <button class="btn sm" data-act="reanalyze" data-kind="${kind}" data-channel="${channel}">${ic('refresh')} Ricontrolla con il testo corretto</button></details>`;
+        <button class="btn sm" data-act="reanalyze" data-kind="${kind}" data-channel="${channel}" data-label="${esc(label)}">${ic('refresh')} Ricontrolla con il testo corretto</button></details>`;
   }
   function finishMedia(text, { label, kindHint, fromOcr, preview }) {
     const ctx = F.inferContext(text);
@@ -614,13 +625,15 @@
     const channel = ctx.channel || (kind === 'video' ? 'tiktok' : '');
     const ad = { text, url: ctx.url, channel, kind, partial: true, source: `${label}${channel && CH[channel] ? ' · ' + CH[channel].label : ''}`, title: text.split('\n').map(s => s.trim()).find(s => s.length > 8)?.slice(0, 70) || label };
     const item = checkManual(ad);
-    $(OUT).innerHTML = `<div class="card src-strip">${preview}${ocrBox(text, fromOcr, kind, channel, ctx)}</div>${splitResult(item)}`;
+    $(OUT).innerHTML = `<div class="card src-strip">${preview}${ocrBox(text, fromOcr, kind, channel, ctx, label)}</div>${splitResult(item)}`;
     afterResult(item);
   }
   function afterResult(item) {
     renderNav(); refresh();
     const ex = $('#main details.examples'); if (ex) ex.open = false;
     $('#ck-out')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+    const a = document.activeElement;
+    if (!a || a === document.body || a.closest('details:not([open])') || !a.isConnected || a.closest('#ck-sugg')) $('#ck-out h2')?.focus({ preventScroll: true });
     announce(`${item.r.verdict}. ${item.r.level === 'danger' ? 'Non comprare e non inviare soldi.' : ''}`, item.r.level === 'danger');
     if (st.settings.speak) speak(spokenSummary(item));
   }
@@ -862,7 +875,7 @@
       <div class="dbody">
         ${item.ad.url ? `<p class="url">${esc(item.ad.url)}</p>` : ''}
         ${canSee(item) && item.ad.text ? `<details><summary class="small">Testo analizzato</summary><p class="small muted" style="margin-top:8px;white-space:pre-wrap">${esc(item.ad.text.slice(0, 1500))}</p></details>` : item.remote ? '<p class="tiny">Il testo è visibile solo alla persona interessata (privacy).</p>' : ''}
-        ${splitResult(item)}
+        ${splitResult(item, false)}
         <div class="row wrap">
           ${r.level === 'danger' ? `<button class="btn danger" data-block="${item.id}">${ic('eye')} Schermata di blocco</button>` : ''}
           ${r.pharma && r.level !== 'safe' ? `<a class="btn" href="mailto:qualita.prodotti@pec.aifa.gov.it?subject=${encodeURIComponent('Segnalazione di vendita illegale di medicinali')}&body=${encodeURIComponent(`Segnalo il seguente contenuto (${KIND[r.kind]?.one || ''}):\n\n${titleOf(item)}\n${item.ad.url || item.ad.source || ''}\n\n${canSee(item) ? (item.ad.text || '').slice(0, 1500) : ''}\n\nRilevato da FarmaScudo: ${r.signals.slice(0, 4).map(s => s.label).join('; ')}.`)}">${ic('send')} Segnala ad AIFA</a>` : ''}
@@ -1026,7 +1039,7 @@
   function sourcesSection() {
     const meta = F.stats.meta, src = id => meta?.sources.find(s => s.id === id);
     const dataset = (i, t, s, by, use) => `<div class="card stack"><div class="row"><span class="badge b-brand">${ic(i)}</span><span class="tiny">${by}</span></div><div class="stat" style="padding:0"><p class="n">${s ? nf(s.records) : '—'}</p><p class="l" style="margin:0">${t}</p></div><p class="small muted">${use}</p>${s ? `<a class="tiny" href="${s.url}" target="_blank" rel="noopener">${ic('external')} File sorgente</a>` : ''}</div>`;
-    const ref = (i, t, by, url, pts) => `<a class="card click" href="${url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:block"><span class="row" style="margin-bottom:10px"><span class="badge b-brand">${ic(i)} ${by}</span><span style="margin-left:auto;color:var(--ink-3)">${ic('external')}<span class="sr-only">(si apre in una nuova finestra)</span></span></span><span class="h3">${t}</span><ul class="small muted" style="margin:10px 0 0;padding-left:18px">${pts.map(p => `<li style="margin:4px 0">${p}</li>`).join('')}</ul></a>`;
+    const ref = (i, t, by, url, pts) => `<a class="card click" href="${url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:block"><span class="row" style="margin-bottom:10px"><span class="badge b-brand" style="white-space:normal;min-width:0">${ic(i)} ${by}</span><span style="margin-left:auto;color:var(--ink-3)">${ic('external')}<span class="sr-only">(si apre in una nuova finestra)</span></span></span><span class="h3">${t}</span><ul class="small muted" style="margin:10px 0 0;padding-left:18px">${pts.map(p => `<li style="margin:4px 0">${p}</li>`).join('')}</ul></a>`;
     return `<div class="section-title"><h2 id="src-t">Su cosa si basano i controlli</h2></div>
       <div class="grid g-3">
         ${dataset('building', 'Farmacie attive', src('farmacie'), 'Ministero della Salute – open data', 'Per verificare la Partita IVA di chi vende.')}
@@ -1100,6 +1113,12 @@
       + row('Servizio di sistema', a ? `${a.mode === 'gestita' ? 'Collegato al centro di controllo' : 'Autonomo'} · ${a.ocr ? 'legge gli screenshot' : 'per leggere gli screenshot installa tesseract'}` : 'Non installato', !!a, `<button class="btn sm" data-act="install">${ic('download')} Installa</button>`)
       + (a ? `<div class="layer"><div style="flex:1"><b class="small">Blocco per tutte le app</b><div class="tiny">${a.systemBlock ? 'Attivo: i siti in lista nera sono bloccati anche fuori dal browser' : 'Non attivo (facoltativo): blocca i siti in lista nera anche fuori dal browser. Si attiva reinstallando con l\'opzione «Blocco per tutte le app», che chiede la password di amministratore.'}</div></div>${a.systemBlock ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : `<span class="badge b-info">Facoltativo</span>`}</div>` : '');
   };
+  /** Lista nera condivisa dal centro e siti vietati dal gruppo: valgono anche nei controlli fatti nell'app. */
+  async function seedLists() {
+    try { const b = await hubFetch('/api/blocklist'); F.addToBlocklist((b.domains || []).filter(d => F.learnable(d))); } catch { /* offline */ }
+    F.addToBlocklist(G()?.block || []);
+    if (G()?.allow?.length) F.removeFromBlocklist(G().allow);
+  }
   async function loadLearned() {
     const box = $('#learned'); if (!box) return;
     try {
@@ -1256,7 +1275,7 @@
     if (st.route !== 'scan') go('scan', false);
     if (isVideo) {
       progressUI('Preparo il video…');
-      try { await scanVideo(await videoFrames(file), { label: 'Video' }); } catch { manualFallback(''); }
+      try { await scanVideo(await videoFrames(file), { label: 'Video' }); } catch { manualFallback('', 'Questo browser non riesce ad aprire il video: prova un altro formato, uno screenshot, oppure'); }
       return;
     }
     const img = new Image(); img.src = URL.createObjectURL(file);
@@ -1280,7 +1299,7 @@
     if (d.vid) { OUT = '#ck-out'; const v = SH.VIDEOS.find(x => x.id === d.vid); return scanVideo(v.frames.map((_, i) => SH.videoFrame(v, i, 1.5)), { known: SH.videoText(v), label: v.label }); }
     if (d.sample) { $('#ck-text').value = FS_SAMPLE(d.sample).text; return runCheck(); }
     if (d.quiz) {
-      const box = $('#' + d.quiz); if (box.dataset.done) return;
+      const box = t.closest('fieldset.quiz'); if (!box || box.dataset.done) return;
       box.dataset.done = 1;
       $$('.qopt', box).forEach(b => { b.disabled = true; if (b.dataset.ok === 'true') b.classList.add('ok'); });
       if (d.ok !== 'true') t.classList.add('ko');
@@ -1312,7 +1331,7 @@
     switch (d.act) {
       case 'analyze': return runCheck();
       case 'manual': { const text = $('#ck-manual').value.trim(); if (text) finishMedia(text, { label: 'Screenshot', fromOcr: false, preview: '' }); return; }
-      case 'reanalyze': { const preview = $(`${OUT} .shot-prev, ${OUT} .frames`)?.outerHTML || ''; finishMedia($('#ocr-text').value, { label: 'Screenshot', kindHint: d.kind, fromOcr: true, preview }); return; }
+      case 'reanalyze': { const preview = $(`${OUT} .shot-prev, ${OUT} .frames`)?.outerHTML || ''; finishMedia($('#ocr-text').value, { label: d.label || 'Screenshot', kindHint: d.kind, fromOcr: true, preview }); return; }
       case 'unlearn': {
         if (!confirm(`Togliere ${d.host} dalla lista nera e consentirlo per tutto il gruppo?`)) return;
         try { await hubFetch('/api/learned/' + encodeURIComponent(d.host), { method: 'DELETE' }); F.removeFromBlocklist([d.host]); await loadMe(); announce(d.host + ' consentito'); loadLearned(); } catch (err) { announce(err.message, true); }
@@ -1351,6 +1370,8 @@
       }
       case 'notif-test': { if (NATIVE) { NATIVE.notify('FarmaScudo – prova', 'Le notifiche funzionano.', 'settings'); announce('Notifica di prova inviata'); return; } try { new Notification('FarmaScudo – prova', { body: 'Le notifiche funzionano.', icon: 'icons/icon-192.png' }); announce('Notifica di prova inviata'); } catch { announce('Notifica non riuscita', true); } return; }
       case 'save-adv': {
+        const prevBlock = st.adv.block.split(/[\s,]+/).filter(Boolean), nextBlock = $('#block').value.split(/[\s,]+/).filter(Boolean);
+        F.removeFromBlocklist(prevBlock.filter(x => !nextBlock.includes(x)));
         st.adv.allow = $('#allow').value; st.adv.block = $('#block').value;
         if (canAdmin() && G()) { G().allow = st.adv.allow.split(/[\s,]+/).filter(Boolean); G().block = st.adv.block.split(/[\s,]+/).filter(Boolean); await saveGroup(); }
         if ($('#t-block')) { st.adv.block_t = +$('#t-block').value; st.adv.warn_t = +$('#t-warn').value; }
@@ -1454,7 +1475,7 @@
       if (!$('#layer').innerHTML) refresh();
     });
     es.addEventListener('devices', () => loadDevices().then(() => !$('#layer').innerHTML && refresh()));
-    es.addEventListener('group', () => loadMe().then(() => !$('#layer').innerHTML && render()).catch(() => {}));
+    es.addEventListener('group', () => loadMe().then(() => { seedLists(); if (!$('#layer').innerHTML) render(); }).catch(() => {}));
     es.addEventListener('blocklist', ev => F.addToBlocklist(JSON.parse(ev.data).add));
   }
 
@@ -1676,7 +1697,7 @@
     applySettings(); applyCustom();
     const q = new URLSearchParams(location.search);
     try { st.hub = { ...st.hub, ...(await hubFetch('/api/hello')), ok: true }; } catch { st.hub.ok = false; }
-    if (st.dev && st.hub.ok) { try { await loadMe(); } catch { /* token non più valido */ } }
+    if (st.dev && st.hub.ok) { try { await loadMe(); await seedLists(); } catch { /* token non più valido */ } }
     if (NATIVE && st.hub.ok) NATIVE.setDevice(st.dev ? JSON.stringify({ ...st.dev, hub: location.origin }) : '');
     await detectLocal();
     render();
