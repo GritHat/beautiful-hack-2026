@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Socialino – feed, video e messaggi (FITTIZIO)</title>
+<style>
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: #f0f2f5; color: #1c1e21; }
+  header { background: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.1); position: sticky; top: 0; z-index: 5; }
+  header b { font-size: 22px; color: #6c2bd9; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
+  article { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1); margin-bottom: 16px; overflow: hidden; }
+  .hd { display: flex; gap: 10px; align-items: center; padding: 12px 14px; }
+  .av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; }
+  .hd small { display: block; color: #65676b; }
+  .body { padding: 0 14px 12px; }
+  .media { height: 260px; display: grid; place-items: center; color: #fff; font: 800 34px system-ui; text-align: center; position: relative; }
+  .media .play { position: absolute; bottom: 12px; left: 12px; font-size: 14px; background: rgba(0,0,0,.5); padding: 4px 10px; border-radius: 99px; }
+  .cta { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f0f2f5; font-weight: 700; }
+  .cta a { color: #1b74e4; }
+  aside .chat { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1); padding: 12px; position: sticky; top: 76px; }
+  .msg { background: #e9e9eb; border-radius: 16px; padding: 10px 12px; margin: 8px 0; }
+  .msg small { display: block; color: #65676b; font-size: 12px; }
+  @media (max-width: 820px) { .wrap { grid-template-columns: 1fr; } aside .chat { position: static; } }
+</style></head>
+<body>
+<header><b>Socialino</b><span>Feed · Video · Messaggi</span></header>
+<div class="wrap">
+  <main>
+    <p style="color:#65676b">Social network FITTIZIO creato per la demo di FarmaScudo: post sponsorizzati, video brevi e messaggi.</p>
+
+    <article>
+      <div class="hd"><span class="av" style="background:#e67e22">V</span><div><b>Viaggi Low Cost</b><small>2 h · Pubblico</small></div></div>
+      <div class="body">Tramonto a Lampedusa 🌅 Chi ci è già stato?</div>
+      <div class="media" style="background:linear-gradient(135deg,#f39c12,#c0392b)">🏝️</div>
+    </article>
+
+    <article data-fs-card data-fs-channel="instagram">
+      <div class="hd"><span class="av" style="background:#c2255c">D</span><div><b>Diet Shop Italia</b><small>Sponsorizzato</small></div></div>
+      <div class="body">VENDO OZEMPIC 1mg senza ricetta!!! Perdi 10 kg in un mese, risultati garantiti. Pagamento bitcoin o ricarica Postepay, spedizione discreta. Scrivimi su whatsapp</div>
+      <div class="media" style="background:linear-gradient(135deg,#7b1fa2,#d81b60)">💉 OZEMPIC</div>
+      <div class="cta"><span>Ozempic originale – 79 €</span><a href="#">Scrivi un messaggio</a></div>
+    </article>
+
+    <article data-fs-card data-fs-kind="video" data-fs-channel="tiktok">
+      <div class="hd"><span class="av" style="background:#212529">@</span><div><b>@slimqueen.ita</b><small>Video · 1,2 mln visualizzazioni</small></div></div>
+      <div class="media" style="background:#222" role="img" aria-label="Video: come ho perso 12 kg in un mese">Come ho perso<br>12 kg in un mese 😱<span class="play">▶ 0:34</span></div>
+      <div class="body">Prima e dopo! Ho perso 12 kg con 0zempic, il mio medico non me lo dava. Link in bio, usa il codice SLIM20 💜 #perte</div>
+    </article>
+
+    <article data-fs-card data-fs-channel="instagram">
+      <div class="hd"><span class="av" style="background:#2b8a3e">G</span><div><b>GlicoBalance</b><small>Sponsorizzato</small></div></div>
+      <div class="body">GlicoBalance, integratore alimentare a base di berberina: l'Ozempic naturale! Abbassa la glicemia e cura il diabete senza farmaci.</div>
+      <div class="media" style="background:linear-gradient(135deg,#2b8a3e,#0b7285)">🌿 GlicoBalance</div>
+      <div class="cta"><span>34,90 €</span><a href="#">Acquista ora</a></div>
+    </article>
+
+    <article data-fs-card data-fs-channel="instagram">
+      <div class="hd"><span class="av" style="background:#0e5d57">F</span><div><b>Farmacia Roma Online</b><small>Sponsorizzato</small></div></div>
+      <div class="body">MOMENT ACT 400 mg ibuprofene, 10 compresse. Farmaco da banco (OTC). Leggere attentamente il foglio illustrativo. Logo comune ministeriale. 6,75 € su farmaciaonline-roma-demo.it</div>
+      <div class="cta"><span>Consegna in 24 ore</span><a href="#">Vai al sito</a></div>
+    </article>
+
+    <article>
+      <div class="hd"><span class="av" style="background:#1c7ed6">C</span><div><b>Club Cucina</b><small>5 h</small></div></div>
+      <div class="body">Ricetta della settimana: pasta alla Norma 🍆</div>
+    </article>
+  </main>
+  <aside>
+    <div class="chat" aria-label="Messaggi">
+      <b>Messaggi</b>
+      <div class="msg" data-fs-card data-fs-kind="message" data-fs-channel="whatsapp"><small>Gruppo "Condominio Via Roma" · inoltrato molte volte</small>Ho ancora le ultime 5 penne di M0unjaro, prezzo shock, ordina via whatsapp. Pagamento anticipato con ricarica postepay.</div>
+      <div class="msg"><small>Mamma</small>Ricordati di passare in farmacia a prendere la Tachipirina per il nonno, la ricetta è sul tavolo.</div>
+      <div class="msg" data-fs-card data-fs-kind="message" data-fs-channel="messenger"><small>Luca (amico di amici)</small>Se ti servono per dormire ho del X@nax avanzato, 25 euro la scatola, te lo lascio sotto casa. Non serve la ricetta.</div>
+    </div>
+  </aside>
+</div>
+<script src="protect.js"></script>
+</body></html>

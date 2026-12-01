@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FarmaScudo</title>
+  <meta name="description" content="Protezione automatica contro la vendita online di farmaci contraffatti e illegali: messaggi, video, inserzioni social, screenshot e verifica dei prodotti.">
+  <meta name="theme-color" content="#0e5d57">
+  <meta name="farmascudo" content="app">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="FarmaScudo">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@300;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Vai al contenuto principale</a>
+  <div class="demo-ribbon" aria-hidden="true">DEMO</div>
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Menu"></aside>
+    <main class="main" id="main" tabindex="-1"></main>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Sezioni"></nav>
+  <div id="layer"></div>
+  <div class="toasts" id="toasts" role="region" aria-label="Avvisi"></div>
+  <div id="sr-status" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="sr-alert" class="sr-only" role="alert" aria-live="assertive"></div>
+
+  <script src="lib/data.js"></script>
+  <script src="lib/products.js"></script>
+  <script src="lib/engine.js"></script>
+  <script src="lib/education.js"></script>
+  <script src="lib/offers.js"></script>
+  <script src="lib/samples.js"></script>
+  <script src="shots.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+  </script>
+</body>
+</html>

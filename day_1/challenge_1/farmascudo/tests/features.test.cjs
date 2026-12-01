@@ -1,0 +1,130 @@
+// Test delle funzioni 1.0: messaggi/video/inserzioni, nomi camuffati, verifica del prodotto,
+// sensibilizzazione, confronto prezzi, politiche per età. Uso: npm test
+const test = require('node:test');
+const assert = require('node:assert');
+require('../data/data.js');
+require('../core/products.js');
+const F = require('../core/engine.js');
+const EDU = require('../core/education.js');
+const PR = require('../core/offers.js');
+const REPORT = require('../core/report.js');
+require('../core/samples.js');
+
+test('nome del farmaco camuffato (0zempic, V1agra, spazi) viene riconosciuto', () => {
+  for (const t of ['0zempic disponibile, pagamento postepay', 'V1agra 100mg senza ricetta', 'O Z E M P I C in offerta']) {
+    const r = F.analyze({ text: t, kind: 'message' });
+    assert.ok(r.signals.some(s => s.id === 'obfuscated'), t);
+    assert.equal(r.level, 'danger', t);
+  }
+});
+
+test('inserzione sponsorizzata di un farmaco con ricetta: pubblicità vietata', () => {
+  const r = F.analyze({ text: 'Sponsorizzato · Ozempic disponibile, scrivimi', channel: 'instagram' });
+  assert.equal(r.kind, 'sponsored');
+  assert.ok(r.signals.some(s => s.id === 'ad_rx'));
+});
+
+test('video con "link in bio" e testimonianze', () => {
+  const r = F.analyze(FS_SAMPLE('tt-ozempic'));
+  assert.equal(r.kind, 'video');
+  assert.ok(r.signals.some(s => s.id === 'offplatform_cta'));
+  assert.ok(r.signals.some(s => s.id === 'testimonial'));
+});
+
+test('un messaggio che nomina un farmaco senza venderlo non è un allarme', () => {
+  assert.equal(F.analyze(FS_SAMPLE('wa-ok')).level, 'safe');
+});
+
+test('inserzione di una farmacia autorizzata sui social: sicura', () => {
+  const r = F.analyze(FS_SAMPLE('ad-farmacia'));
+  assert.equal(r.level, 'safe');
+  assert.ok(r.positives.some(p => p.id === 'authorized_site'));
+});
+
+test('verifica prodotto: integratore che contiene un farmaco', () => {
+  const r = F.analyze(FS_SAMPLE('web-perlui'));
+  assert.equal(r.inspection.declared, 'supplement');
+  assert.equal(r.inspection.actual, 'rx');
+  assert.ok(r.inspection.issues.some(i => i.id === 'supplement_with_drug'));
+  assert.equal(r.level, 'danger');
+});
+
+test('verifica prodotto: integratore che promette di curare e si paragona a un farmaco', () => {
+  const r = F.analyze(FS_SAMPLE('ad-berberina'));
+  assert.equal(r.inspection.actual, 'supplement');
+  assert.ok(r.inspection.issues.some(i => i.id === 'disease_claim'));
+  assert.ok(r.inspection.issues.some(i => i.id === 'drug_compare'));
+  assert.ok(!r.drugs.some(d => d.name === 'ozempic'), 'Ozempic è solo citato come paragone');
+  assert.notEqual(r.level, 'safe');
+});
+
+test('verifica prodotto: melatonina oltre 1 mg venduta come integratore', () => {
+  const r = F.analyze({ text: 'Integratore melatonina 5 mg, cura l\'insonnia' });
+  assert.ok(r.inspection.issues.some(i => i.id === 'supplement_over_limit'));
+  const ok = F.analyze(FS_SAMPLE('web-melatonina'));
+  assert.equal(ok.inspection.issues.length, 0);
+  assert.equal(ok.level, 'safe');
+  assert.ok(ok.inspection.products[0].proven.length > 0, 'indicazioni autorizzate UE');
+});
+
+test('verifica prodotto: dosaggio, forma e uso non approvati', () => {
+  const r = F.analyze({ text: 'Ozempic compresse 3 mg per dimagrire' });
+  const ids = r.inspection.issues.map(i => i.id);
+  assert.ok(ids.includes('dose_mismatch') && ids.includes('form_mismatch') && ids.includes('off_label'));
+  const v = F.analyze({ text: 'Viagra 200 mg da banco' });
+  assert.ok(v.inspection.issues.some(i => i.id === 'status_mismatch'));
+});
+
+test('verifica prodotto: scheda di un farmaco da banco con usi ed effetti collaterali', () => {
+  const r = F.analyze(FS_SAMPLE('web-tachipirina'));
+  const p = r.inspection.products[0];
+  assert.equal(p.type, 'otc');
+  assert.ok(p.approvedFor.length && p.side.length && p.warn.length);
+  assert.ok(r.inspection.consistent);
+});
+
+test('ricerca nella banca dati AIFA', () => {
+  const l = globalThis.FarmaScudoProducts.lookup('tachipirina');
+  assert.ok(l.length && l[0].pa === 'PARACETAMOLO');
+});
+
+test('sensibilizzazione: contenuti specifici per categoria', () => {
+  assert.equal(EDU.educate(F.analyze(FS_SAMPLE('ad-ozempic'))).topic, 'glp1');
+  assert.equal(EDU.educate(F.analyze(FS_SAMPLE('msg-xanax'))).topic, 'cns');
+  assert.equal(EDU.educate(F.analyze(FS_SAMPLE('reel-steroidi'))).topic, 'doping');
+  const e = EDU.educate(F.analyze(FS_SAMPLE('tg-combo')), { simple: true });
+  assert.equal(e.risks.length, 2);
+  assert.ok(e.quiz.o.length >= 2);
+});
+
+test('confronto prezzi tra farmacie autorizzate', () => {
+  const ad = FS_SAMPLE('web-tachipirina');
+  const c = PR.compare(ad, F.analyze(ad));
+  assert.ok(c.offers.length >= 3 && c.offers.every(o => o.verified));
+  assert.ok(c.saving > 0);
+  assert.ok(c.offers.every((o, i, a) => !i || a[i - 1].total <= o.total), 'ordinate per costo totale');
+  assert.ok(c.bestGeneric, 'equivalente generico');
+  // Nessun confronto per farmaci con ricetta
+  const rx = FS_SAMPLE('ad-ozempic');
+  assert.equal(PR.compare(rx, F.analyze(rx)), null);
+});
+
+test('politiche per età: la protezione rigorosa blocca prima', () => {
+  const ad = { text: 'Integratore melatonina 5 mg, cura l\'insonnia senza effetti collaterali' };
+  assert.equal(F.analyze(ad, { policy: 'standard' }).level, 'warning');
+  assert.equal(F.analyze(ad, { policy: 'strict' }).level, 'danger');
+  assert.equal(F.analyze(FS_SAMPLE('ad-ozempic'), { policy: 'relaxed' }).action, 'warn');
+});
+
+test('riconoscimento del contesto da testo OCR', () => {
+  const c = F.inferContext('Sponsorizzato\nvitalman.store\nAcquista ora > kamagra-italia-online.ru');
+  assert.equal(c.kind, 'sponsored');
+  assert.equal(c.url, 'https://kamagra-italia-online.ru');
+  assert.equal(F.inferContext('TikTok Per te Seguiti LINK IN BIO').kind, 'video');
+});
+
+test('esito compatto per estensione e servizio di sistema', () => {
+  const r = REPORT.build(FS_SAMPLE('web-voltaren'));
+  assert.equal(r.level, 'safe');
+  assert.ok(r.product && r.prices && r.prices.offers.length);
+});

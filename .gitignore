@@ -37,3 +37,6 @@ venv/
 # Dati pesanti / scaricati
 data/raw/
 *.pdf.download
+
+# FarmaScudo: stato locale del centro di controllo
+hub-data/
