@@ -201,3 +201,15 @@ test('"solo con ricetta in farmacia" non è vendita illegale', () => {
   assert.ok(!r.signals.some(s => s.id === 'rx_online'));
   assert.notEqual(r.level, 'danger');
 });
+
+test('screenshot dal browser del telefono: barra degli indirizzi = sito web, i pallini del carosello non sono un account Instagram', () => {
+  const text = `Benagol Pastiglie ...\nredcare.it\n\nst Redcare Q E\n\nZrecensioni\n\nFarmaco da banco\n\nBenagol\n\nMiele e Limone 4\n\n@000000\n\nS Info sui prezzi indicati Il tuo prezzo Risparmio\n24 pz € 7,99\n0,93 € /1 pz Prezzo di listino`;
+  const ctx = F.inferContext(text);
+  assert.equal(ctx.kind, 'web');
+  assert.match(ctx.url, /redcare\.it/);
+  for (const policy of ['standard', 'strict']) {
+    const r = F.analyze({ text, kind: ctx.kind, channel: ctx.channel, url: ctx.url, partial: true }, { policy });
+    assert.equal(r.level, 'safe', policy + ': ' + r.signals.map(s => s.id).join(','));
+  }
+  assert.equal(F.inferContext('Seguimi @mario.rossi per lo sconto').channel, 'instagram');
+});

@@ -385,15 +385,23 @@
       [/telegram|iscritti|t\.me\//i, 'telegram', 'message'],
       [/messenger/i, 'messenger', 'message'],
       [/\bsms\b|messaggio\s+di\s+testo|\+\d{2}\s?\d{3}/i, 'sms', 'message'],
-      [/instagram|mi\s+piace\s*·|@\w+/i, 'instagram', 'post'],
+      [/instagram|mi\s+piace\s*·|(^|\s)@[a-z_][\w.]{2,}/i, 'instagram', 'post'],
       [/facebook|marketplace|mi\s+piace\s+commenta\s+condividi/i, 'facebook', 'post'],
       [/subito|vinted|ebay|annunci/i, 'subito', 'listing'],
       [/oggetto:|da:\s.+@|inbox|posta\s+in\s+arrivo/i, 'email', 'email'],
     ];
-    const hit = rules.find(([re]) => re.test(t));
-    let [channel, kind] = hit ? [hit[1], hit[2]] : [url ? 'web' : '', url ? 'web' : ''];
+    let hit = rules.find(([re]) => re.test(t));
+    // Screenshot del browser: l'indirizzo del sito nelle prime righe (barra degli indirizzi) indica una pagina web,
+    // a meno che il testo non nomini esplicitamente un social o una chat
+    const top = t.split('\n').slice(0, 5).join('\n');
+    const bar = [...top.matchAll(URL_RE)].find(m => !/^(t\.me|wa\.me)/i.test(m[0]));
+    const named = /tiktok|youtube|whats\s?app|telegram|instagram|facebook|messenger|marketplace|subito|vinted|ebay/i.test(t);
+    let barUrl = '';
+    if (bar && !named && !SPONSORED.test(t)) { hit = null; barUrl = cue && !/^(https?:|www\.)/i.test(cue[0]) ? '' : bar[0]; }
+    let [channel, kind] = hit ? [hit[1], hit[2]] : [url || barUrl ? 'web' : '', url || barUrl ? 'web' : ''];
     if (SPONSORED.test(t)) kind = 'sponsored';
-    return { channel, kind, url: url ? (/^https?:/.test(url) ? url : 'https://' + url) : '' };
+    const u = (cue && cue[0]) || barUrl || url;
+    return { channel, kind, url: u ? (/^https?:/.test(u) ? u : 'https://' + u) : '' };
   }
 
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
