@@ -15,7 +15,7 @@ Per la demo dal vivo vedi [PITCH.md](PITCH.md).
 - scarica Node.js se manca e installa FarmaScudo;
 - configura il centro di controllo, oppure il collegamento al tuo gruppo;
 - avvia il servizio di sistema e lo fa ripartire a ogni accensione;
-- configura l'estensione nei browser che trova (Chrome, Edge, Brave, Chromium).
+- configura l'estensione nei browser basati su Chromium che trova.
 
 Con «Personalizza» scegli:
 - il ruolo del computer (centro di controllo o collegato a un centro);
@@ -42,10 +42,10 @@ Se FarmaScudo è già installato, offre **Aggiorna** e **Disinstalla**.
 - controlla al volo i siti con nomi da farmacia e aggiunge quelli illegali alla lista nera del gruppo;
 - per le pagine `https` il telefono mostra un errore di connessione e l'avviso arriva nell'app; le pagine `http` mostrano la schermata di blocco.
 
-**Canale Telegram** (consigliato: ufficiale, gratuito, funziona in locale senza HTTPS):
-1. In Telegram apri @BotFather → `/newbot` → ricevi il token.
+**Bot di messaggistica** (consigliato: API ufficiale dei bot, gratuita, funziona in locale senza HTTPS):
+1. Crea un bot con lo strumento ufficiale della piattaforma di messaggistica e copia il token.
 2. Avvia il centro con `FS_TG_TOKEN=<token> npm run start:lan`.
-3. Sul telefono collegato: sezione **Telegram** → «Attiva su Telegram» → **Avvia**.
+3. Sul telefono collegato: sezione del canale → «Attiva» → **Avvia** nella chat del bot.
 
 Da quel momento si possono mandare al bot screenshot, foto di confezioni, video, link o testi. La risposta è una sola e contiene:
 - livello di rischio;
@@ -53,9 +53,9 @@ Da quel momento si possono mandare al bot screenshot, foto di confezioni, video,
 - scheda del prodotto: per cosa è approvato, effetti dimostrati, effetti collaterali e avvertenze;
 - rischi oppure alternative più economiche.
 
-Foto e video vengono letti dal centro con `tesseract` (lingua italiana) e `ffmpeg`: `sudo apt install tesseract-ocr tesseract-ocr-ita ffmpeg`. Nell'app, la sezione Telegram ha anche un'**anteprima** del canale che funziona senza bot.
+Foto e video vengono letti dal centro con `tesseract` (lingua italiana) e `ffmpeg`: `sudo apt install tesseract-ocr tesseract-ocr-ita ffmpeg`. Nell'app, la sezione del canale ha anche un'**anteprima** che funziona senza bot.
 
-**WhatsApp** è supportato con l'API ufficiale WhatsApp Business (`FS_WA_TOKEN`, `FS_WA_PHONE_ID`, `FS_WA_NUMBER`, `FS_WA_VERIFY`). Richiede però un account Business e un indirizzo HTTPS pubblico per il webhook (`/api/whatsapp/webhook`).
+**Secondo canale di messaggistica** tramite un'API ufficiale per le aziende (`FS_WA_TOKEN`, `FS_WA_PHONE_ID`, `FS_WA_NUMBER`, `FS_WA_VERIFY`). Richiede un account aziendale e un indirizzo HTTPS pubblico per il webhook (`/api/whatsapp/webhook`).
 
 **App Android** (`android/`): stesse schermate dell'app, con in più:
 - protezione del telefono con una VPN locale che controlla solo i nomi dei siti; si attiva con un tocco;
@@ -75,15 +75,15 @@ Fuori casa i siti già noti come pericolosi restano bloccati ovunque; i siti nuo
 
 | Sistema | Cosa succede |
 |---|---|
-| **Linux** | Installazione **automatica** in Chrome, Chromium, Brave, Edge, Thorium, Vivaldi e Opera: criteri gestiti del browser con il pacchetto CRX firmato servito dal centro di controllo; chiede solo la password di amministratore. Firefox non è supportato. |
-| **Windows e macOS** | Chrome ed Edge permettono l'installazione automatica solo di estensioni dello store, o su computer gestiti da un'azienda (GPO o MDM). L'installatore apre la pagina delle estensioni, copia il percorso e guida gli ultimi due clic. |
-| **Dopo la pubblicazione** su Chrome Web Store ed Edge Add-ons | Avvia il centro con `FS_STORE_ID=<id>` e `FS_EDGE_STORE_ID=<id>`: gli installatori configurano il browser e basta premere «Attiva». |
+| **Linux** | Installazione **automatica** nei browser basati su Chromium: criteri gestiti del browser con il pacchetto CRX firmato servito dal centro di controllo; chiede solo la password di amministratore. I browser non basati su Chromium non sono supportati. |
+| **Windows e macOS** | I browser permettono l'installazione automatica solo di estensioni dei loro store, o su computer gestiti da un'azienda (GPO o MDM). L'installatore apre la pagina delle estensioni, copia il percorso e guida gli ultimi due clic. |
+| **Dopo la pubblicazione** negli store delle estensioni | Avvia il centro con `FS_STORE_ID=<id>` e `FS_EDGE_STORE_ID=<id>`: gli installatori configurano il browser e basta premere «Attiva». |
 
 **Firma digitale.** Gli eseguibili non sono ancora firmati, quindi alla prima apertura:
 - **Windows** mostra «PC protetto da Windows» → *Ulteriori informazioni → Esegui comunque*;
 - **macOS** chiede conferma in *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*.
 
-Per la distribuzione pubblica servono un certificato di firma del codice (Windows) e un Apple Developer ID (macOS).
+Per la distribuzione pubblica servono i certificati di firma del codice dei due sistemi.
 
 **Per sviluppo:**
 - `npm start` (solo questo computer) o `npm run start:lan` (rete locale);
@@ -111,7 +111,7 @@ curl -fL -o vendor/tesseract/lang/eng.traineddata.gz https://cdn.jsdelivr.net/np
 |---|---|---|
 | **Pagine di vendita** | Se un negozio vende farmaci con ricetta, farmaci non autorizzati o prodotti non conformi, la pagina viene coperta da una schermata di blocco. La schermata spiega i rischi; lo sblocco è possibile solo se le regole della persona lo consentono | estensione |
 | **Blocco di rete** | I siti in lista nera non vengono nemmeno caricati. La lista cresce da sola con i negozi bloccati per contenuto e viene condivisa dal centro di controllo con tutti i dispositivi | estensione (declarativeNetRequest) + servizio di sistema (file `hosts`, con `--system`) |
-| **Contenuti nella pagina** | Inserzioni sponsorizzate, post, video (TikTok, Reels, Shorts), messaggi (WhatsApp Web, Telegram Web, Messenger) e pubblicità negli iframe vengono oscurati uno per uno | estensione |
+| **Contenuti nella pagina** | Inserzioni sponsorizzate, post, video brevi dei social, messaggi delle app di messaggistica nella versione web e pubblicità negli iframe vengono oscurati uno per uno | estensione |
 | **Pubblicità e popup** | Blocco di 60 reti pubblicitarie e di popup, finestre aperte senza un clic, spazi pubblicitari. Si attiva o disattiva dal pannello dell'estensione | estensione |
 | **Screenshot, foto e video** | Lettura del testo sul dispositivo (Tesseract) e analisi | app (anche sul telefono, con «Condividi») + servizio di sistema (cartella degli screenshot) |
 | **Avvisi** | Notifica di sistema alla persona; notifica nel browser e registro in tempo reale per chi amministra (solo l'esito, salvo consenso) | estensione, servizio di sistema, app |
@@ -150,7 +150,7 @@ Le pagine e gli esiti sono descritti in `PITCH.md`.
 
 ## Limiti onesti
 
-- **Su Android e iOS** la protezione automatica di app e messaggi nativi richiede un'app nativa: `VpnService`/`NotificationListenerService` su Android, Content Blocker e filtro SMS su iOS. Oggi sul telefono si controllano screenshot, foto e video con «Condividi».
+- **Sul telefono** l'app Android protegge la navigazione di tutte le app (VPN locale sui nomi dei siti), ma non legge i messaggi delle altre app: si controllano con «Condividi». Su iOS serve ancora un'app nativa.
 - **L'elenco ufficiale dei siti autorizzati** del Ministero è protetto da una verifica anti-bot. Il riconoscimento usa il logo UE collegato al Ministero e la P.IVA negli open data.
 - **Le schede dei prodotti** sono sintesi informative per i prodotti più a rischio. Per gli altri medicinali FarmaScudo mostra classe ATC e principio attivo dalla banca dati AIFA.
 - **I prezzi dei farmaci da banco** sono liberi: FarmaScudo propone gli equivalenti AIFA e i comparatori, senza inventare prezzi.
@@ -171,8 +171,8 @@ demo/                    pagine di prova fittizie (in caso di problemi di rete)
 tests/                   36 test (motore, impacchettamento)
 uninstall-all.sh         disinstallazione completa (test)
 app/game.js              gioco «Occhio alla truffa»
-scripts/telegram.mjs     canale Telegram (long polling, senza HTTPS)
-scripts/whatsapp.mjs     analisi dei messaggi dei canali e canale WhatsApp Business
+scripts/telegram.mjs     bot di messaggistica (long polling, senza HTTPS)
+scripts/whatsapp.mjs     analisi dei messaggi dei canali e secondo canale (API per le aziende)
 scripts/proxy.mjs        protezione del browser dei telefoni (proxy di filtro + proxy.pac)
 PITCH.md                 scaletta della demo dal vivo con i siti reali
 ```

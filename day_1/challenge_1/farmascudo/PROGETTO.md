@@ -13,7 +13,7 @@ Challenge: Beautiful Hack 2026 Roma, giorno 1, sfida 1 (AIFA / Ministero della S
 
 - **`engine.js` — rischio di vendita illegale**
   - **Cosa riconosce:**
-    - farmaci nel testo, anche con il nome camuffato («V1agra», «0zempic»);
+    - farmaci nel testo, anche con il nome camuffato (lettere sostituite da numeri o simboli);
     - intenzione di vendita;
     - canale (sito, chat, social, inserzione, video, SMS, email, annunci).
   - **Cosa verifica:**
@@ -30,7 +30,7 @@ Challenge: Beautiful Hack 2026 Roma, giorno 1, sfida 1 (AIFA / Ministero della S
   - **Incongruenze:**
     - integratori che contengono farmaci;
     - dosi da farmaco vendute come integratore (es. melatonina 5 mg);
-    - usi non approvati (es. Ozempic per dimagrire);
+    - usi non approvati (es. un farmaco per il diabete venduto per dimagrire);
     - promesse di cura.
   - **Schede prodotto:** per cosa è approvato, effetti dimostrati, effetti collaterali, avvertenze.
   - **Lettura degli screenshot:** il menu del sito (es. la voce «Integratori») non viene scambiato per la descrizione del prodotto.
@@ -53,7 +53,7 @@ Open data reali, aggiornabili con `npm run update-data`:
   - modalità personale, famiglia o organizzazione;
   - ruoli (amministratore, tutore, membro) e regole per età (bambino, adulto, anziano);
   - chi può sbloccare un sito, avvisi e privacy.
-- **Telegram:** attivazione del canale e anteprima della chat.
+- **Canale di messaggistica:** attivazione del bot e anteprima della chat.
 - **Impara:** gioco «Occhio alla truffa», con esempi simulati e nessun timer. Riprova gli esempi sbagliati, finisce con 4 Regole d'Oro stampabili e condivisibili. Contiene anche fonti e riferimenti normativi.
 - **Impostazioni:**
   - accessibilità: testo grande, contrasto elevato, linguaggio semplice, lettura ad alta voce, animazioni ridotte, tema;
@@ -61,11 +61,11 @@ Open data reali, aggiornabili con `npm run update-data`:
   - avanzate: soglie, siti sempre consentiti o bloccati, siti imparati con «Consenti», esportazione della configurazione.
 - **Accessibilità WCAG 2.2 AA:** gestione del focus, regioni aria-live, uso completo da tastiera, riflusso a 320 px.
 
-### Estensione del browser (`extension/`, Chrome MV3)
-Funziona su Chrome, Edge, Brave, Thorium, Vivaldi, Opera e Chromium.
+### Estensione del browser (`extension/`, Manifest V3)
+Funziona sui browser basati su Chromium.
 - **Cosa analizza:** pagine, inserzioni, post, messaggi delle web app di chat e video, anche dentro gli iframe.
 - **Pagina pericolosa:** viene bloccata con una schermata che spiega i rischi. Ci sono «Ascolta», lo sblocco consapevole secondo le regole del gruppo e l'avviso alla famiglia.
-- **Blocco di rete:** usa le regole dichiarative di Chrome (declarativeNetRequest) con la lista nera del gruppo.
+- **Blocco di rete:** usa le regole dichiarative del browser (declarativeNetRequest) con la lista nera del gruppo.
 - **Pubblicità:** blocco opzionale di pubblicità e popup (60 domini).
 - **Esito positivo:** piccolo avviso «Venditore verificato» che sparisce da solo.
 
@@ -89,10 +89,10 @@ Funziona su Chrome, Edge, Brave, Thorium, Vivaldi, Opera e Chromium.
 - **Protezione del browser dei telefoni** (`proxy.mjs`): un proxy di filtro con configurazione automatica (`proxy.pac`) per la rete di casa. Il controllo dei siti è condiviso con la VPN di Android.
 
 ### Canali di messaggistica (`scripts/telegram.mjs`, `whatsapp.mjs`)
-- **Bot Telegram:** gratuito, funziona in locale senza HTTPS, si attiva con un tocco dal telefono collegato.
+- **Bot di messaggistica:** gratuito, funziona in locale senza HTTPS, si attiva con un tocco dal telefono collegato.
 - **Cosa accetta:** screenshot, foto, video (fotogrammi estratti con ffmpeg e letti con tesseract), link e testo.
 - **Cosa risponde, in un solo messaggio:** rischio, classificazione rispettata o no, scheda prodotto, cosa fare.
-- **WhatsApp:** stessa analisi con l'API ufficiale WhatsApp Business (serve un indirizzo HTTPS pubblico).
+- **Secondo canale:** stessa analisi con un'API ufficiale per le aziende (serve un indirizzo HTTPS pubblico).
 
 ### Installatori (`installer/`, Go)
 - **Un solo eseguibile** per Windows (.exe), macOS (.app) e Linux, con interfaccia grafica: un pulsante «Installa» o le impostazioni personalizzate.
@@ -128,13 +128,13 @@ Funziona su Chrome, Edge, Brave, Thorium, Vivaldi, Opera e Chromium.
 | Motore, app, estensione | JavaScript (ES2022) senza framework né build complessa, CSS con variabili, SVG inline |
 | Lettura di immagini e video | Tesseract.js 5 (WebAssembly, offline) nel browser; tesseract 5 + ffmpeg nel centro |
 | Centro di controllo, servizio, proxy, bot | Node.js 22 senza dipendenze esterne (http, Server-Sent Events, proxy HTTP/CONNECT, file PAC) |
-| Estensione | Chrome Manifest V3, service worker, declarativeNetRequest, pacchetto `.crx` firmato |
+| Estensione | Manifest V3 (browser basati su Chromium), service worker, declarativeNetRequest, pacchetto `.crx` firmato |
 | Installatori | Go 1.22 con interfaccia HTML incorporata, risorse Windows (go-winres), criteri dei browser |
 | App Android | Kotlin, WebView con WebViewAssetLoader, VpnService, TextToSpeech, Gradle 8 / AGP 8.7, minSdk 26 / targetSdk 35 |
 | Voce | Web Speech API; fallback su speech-dispatcher (Linux), `say` (macOS), System.Speech (Windows); TextToSpeech su Android |
-| Messaggistica | Telegram Bot API (long polling), WhatsApp Cloud API |
+| Messaggistica | API ufficiali dei bot (long polling) e API per le aziende (webhook) |
 | Dati | Open data AIFA e Ministero della Salute |
-| Test | `node --test` (40 test su motore e pacchetti, con casi reali di farmacie, notizie, messaggi e truffe), JUnit per la VPN, Playwright con Chromium headless per i flussi dell'interfaccia, verifica su siti reali (16 siti leciti, 5 illeciti) |
+| Test | `node --test` (40 test su motore e pacchetti, con casi reali di farmacie, notizie, messaggi e truffe), JUnit per la VPN, Playwright con browser headless per i flussi dell'interfaccia, verifica su siti reali (16 siti leciti, 5 illeciti) |
 
 ---
 
