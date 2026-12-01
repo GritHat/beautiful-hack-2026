@@ -25,6 +25,10 @@ import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { speakText, stopSpeaking } from '../scripts/speak.mjs';
 import { fileURLToPath } from 'node:url';
+// Reti senza IPv6 funzionante (molte reti di casa): connessioni in IPv4, altrimenti Telegram e i siti vanno in timeout
+import { setDefaultAutoSelectFamily } from 'node:net';
+import { setDefaultResultOrder } from 'node:dns';
+setDefaultAutoSelectFamily(false); setDefaultResultOrder('ipv4first');
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);

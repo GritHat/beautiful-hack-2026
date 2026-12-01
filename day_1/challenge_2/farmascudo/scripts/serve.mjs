@@ -20,6 +20,10 @@ import { startProxy, pacFile, analyzeSite, fetchPage, createSiteChecker, PHARMA_
 import { speakText, stopSpeaking } from './speak.mjs';
 import { createWhatsApp, waConfigured, ocrAvailable, ffmpegAvailable, WA } from './whatsapp.mjs';
 import { startTelegram, tgConfigured, TG } from './telegram.mjs';
+// Reti senza IPv6 funzionante (molte reti di casa): connessioni in IPv4, altrimenti Telegram e i siti vanno in timeout
+import { setDefaultAutoSelectFamily } from 'node:net';
+import { setDefaultResultOrder } from 'node:dns';
+setDefaultAutoSelectFamily(false); setDefaultResultOrder('ipv4first');
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
