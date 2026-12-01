@@ -852,11 +852,8 @@
           <p class="tiny" id="pd-exp">Valido fino alle ${hhmm(new Date(r.expires))} · si può usare una sola volta</p>
         </div>
         <div id="pc-panel" class="stack" hidden>
-          <p class="small"><b>1. Servizio di sistema</b> (blocco per tutti i browser e le app, notifiche, cartella screenshot). Sul computer da proteggere, nella cartella di FarmaScudo:</p>
-          <pre class="cmd" tabindex="0">sh install.sh --hub ${esc(hubUrl)} --code ${r.code}</pre>
-          <p class="tiny">Windows: <span class="kbd">powershell -ExecutionPolicy Bypass -File install.ps1 -Hub ${esc(hubUrl)} -Code ${r.code}</span></p>
-          <p class="small"><b>2. Estensione del browser</b> (blocca siti, inserzioni, messaggi e video): segui la guida "Installa la protezione" nell'app su quel computer.</p>
-          <button class="btn sm" data-copy="sh install.sh --hub ${esc(hubUrl)} --code ${r.code}">${ic('copy')} Copia il comando</button>
+          <p class="small">Sul computer da proteggere scarica ed esegui l'installatore: è già collegato a ${esc(m?.name || 'questa persona')}.</p>
+          <button class="btn primary" data-act="install-other" data-member="${memberId}">${ic('download')} Scarica l'installatore</button>
         </div>
         <button class="btn primary" data-close>${ic('check')} Fatto</button>
       </div></div></div>`);
@@ -958,34 +955,55 @@
   V.more = () => `${topbar('Altro', 'Tutte le funzioni')}
     <div class="stack">${visibleNav().filter(([id]) => !['home', 'scan', 'product', 'activity', 'group'].includes(id)).map(([id, l, i]) => `<button class="card click row" data-go="${id}" style="text-align:left;width:100%">${ic(i)} <b>${navLabel(l)}</b><span style="margin-left:auto" aria-hidden="true">→</span></button>`).join('')}</div>`;
 
-  /* -------------------------------------------- guida all'installazione reale */
-  async function installGuide() {
-    const os = detectOS();
-    const root = st.hub.root;
-    let pairCode = '';
-    if (canAdmin() && st.hub.ok) { try { pairCode = (await hubFetch('/api/pair', { method: 'POST', body: JSON.stringify({ member: meId() }) })).code; } catch { /* nessun codice */ } }
-    const hubArg = st.dev && pairCode ? ` --hub ${location.origin} --code ${pairCode}` : '';
-    const cmd = os === 'windows' ? `powershell -ExecutionPolicy Bypass -File install.ps1${st.dev && pairCode ? ` -Hub ${location.origin} -Code ${pairCode}` : ''}` : `sh install.sh${hubArg}`;
+  /* --------------------------------- installazione con un clic (eseguibile con interfaccia) */
+  const OSINST = {
+    windows: { label: 'Windows', file: 'FarmaScudo-Installa.exe', key: 'windows' }, mac: { label: 'Mac (Apple Silicon)', key: 'mac' }, linux: { label: 'Linux', key: 'linux' },
+  };
+  const OTHER_OS = [['windows', 'Windows'], ['windows-arm', 'Windows ARM'], ['mac', 'Mac Apple Silicon'], ['mac-intel', 'Mac Intel'], ['linux', 'Linux'], ['linux-arm', 'Linux ARM']];
+  function installerUrl(os, base, code, name, system) {
+    const q = new URLSearchParams({ hub: base });
+    if (code) q.set('code', code); if (name) q.set('name', name); if (system) q.set('system', '1');
+    return `/api/installer/${os}?${q}`;
+  }
+  /** Guida: scarica l'installatore già configurato (indirizzo del centro + codice) e premi "Installa". */
+  async function installGuide(memberId = meId(), forOther = false) {
+    const os = forOther ? 'windows' : (detectOS() === 'iphone' || detectOS() === 'android' ? 'windows' : detectOS());
+    const onLan = !/^(localhost|127\.)/.test(location.hostname);
+    const base = forOther ? (onLan ? location.origin : st.hub.lan[0] || location.origin) : location.origin;
+    let code = '';
+    if (canAdmin() && st.hub.ok) { try { code = (await hubFetch('/api/pair', { method: 'POST', body: JSON.stringify({ member: memberId }) })).code; } catch { /* senza codice */ } }
+    const m = memberOf(memberId);
+    const links = () => {
+      const name = $('#ig-name')?.value.trim() || '', sys = $('#ig-sys')?.checked;
+      $$('[data-inst]').forEach(a => { a.href = installerUrl(a.dataset.inst, base, code, name, sys); });
+      const sh = $('#ig-sh'); if (sh) sh.textContent = `curl -fsSL "${base}${installerUrl('linux.sh', base, code, name, sys)}" | sh`;
+    };
+    const main = os === 'mac' ? 'mac' : os === 'linux' ? 'linux' : 'windows';
     layer(`<div class="overlay" data-close><div class="drawer narrow" role="dialog" aria-modal="true" aria-labelledby="ig-t">
-      <div class="dhead"><h2 id="ig-t" class="h3">Installa la protezione su questo computer</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
+      <div class="dhead"><h2 id="ig-t" class="h3">${forOther ? `Proteggi un computer di ${esc(m?.name || '')}` : 'Installa la protezione su questo computer'}</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
       <div class="dbody">
-        <section class="stack"><h3>${ic('puzzle')} 1. Estensione del browser ${st.ext ? `<span class="badge b-safe">${ic('check')} già attiva</span>` : ''}</h3>
-          <p class="small">Blocca i siti che vendono farmaci in modo illegale, oscura inserzioni, messaggi (WhatsApp Web, Telegram Web) e video, e ti spiega i rischi. Funziona con Chrome, Edge, Brave, Opera.</p>
-          <ol class="small install-steps">
-            <li>Apri <span class="kbd">chrome://extensions</span> (o <span class="kbd">edge://extensions</span>) in una nuova scheda <button class="btn sm" data-copy="chrome://extensions">${ic('copy')} Copia</button></li>
-            <li>Attiva <b>Modalità sviluppatore</b> in alto a destra</li>
-            <li>Premi <b>Carica estensione non pacchettizzata</b> e scegli la cartella:<br><span class="kbd">${esc(root ? root + '/extension' : 'farmascudo/extension')}</span> ${root ? `<button class="btn sm" data-copy="${esc(root + '/extension')}">${ic('copy')} Copia</button>` : ''}</li>
-            <li>Torna qui: la protezione del browser risulterà attiva.</li>
-          </ol></section>
-        <section class="stack"><h3>${ic('terminal')} 2. Servizio di sistema ${st.agent ? `<span class="badge b-safe">${ic('check')} già attivo</span>` : ''}</h3>
-          <p class="small">Sempre attivo in background: notifiche di sistema, controllo automatico degli screenshot e, con i permessi di amministratore, blocco dei siti per <b>tutti</b> i browser e le app.</p>
-          <p class="small">Apri un terminale nella cartella di FarmaScudo${root ? ` (<span class="kbd">${esc(root)}</span>)` : ''} ed esegui:</p>
-          <pre class="cmd" tabindex="0">${esc(cmd)}</pre>
-          <div class="row wrap"><button class="btn sm" data-copy="${esc(cmd)}">${ic('copy')} Copia il comando</button></div>
-          <p class="tiny">Blocco di sistema per tutte le app: aggiungi <span class="kbd">--system</span> (chiede la password di amministratore). ${pairCode ? 'Il codice incluso collega il servizio a questo centro di controllo (vale 15 minuti).' : ''}</p></section>
-        <div class="row wrap"><button class="btn primary" data-act="recheck">${ic('refresh')} Ho fatto: ricontrolla</button></div>
-        <p id="ig-res" class="small" role="status"></p>
+        <p class="small">${forOther ? 'Apri questo link sul computer da proteggere, oppure invia il file scaricato.' : 'Un solo programma installa tutto: servizio di sistema con avvio automatico ed estensione nei browser.'} ${code ? `Il collegamento al gruppo è già incluso (valido fino alle ${hhmm(new Date(Date.now() + 15 * 60e3))}).` : ''}</p>
+        <a class="btn primary big xl" data-inst="${main}" download>${ic('download')} Scarica per ${OSINST[main].label}</a>
+        <ol class="small install-steps">
+          <li>Apri il file scaricato${main === 'mac' ? ' (si estrae da solo) e poi «Installa FarmaScudo»' : main === 'linux' ? ' (oppure usa il comando qui sotto)' : ''}</li>
+          <li>Premi <b>Installa</b>: fa tutto da solo</li>
+        </ol>
+        <p class="tiny">${main === 'windows' ? 'Se Windows mostra «PC protetto da Windows»: <b>Ulteriori informazioni → Esegui comunque</b> (il programma non è ancora firmato digitalmente).'
+          : main === 'mac' ? 'Se macOS non lo apre: <b>Impostazioni di Sistema → Privacy e sicurezza → Apri comunque</b> (il programma non è ancora firmato da Apple).'
+            : 'Il file scaricato va reso eseguibile (proprietà → «Consenti l\'esecuzione») oppure usa il comando del terminale.'}</p>
+        <details><summary class="small">Personalizza</summary><div class="stack" style="margin-top:10px">
+          <div><label class="lbl" for="ig-name">Nome del computer</label><input id="ig-name" type="text" placeholder="es. PC della cucina" autocomplete="off"></div>
+          <label class="layer"><span style="flex:1" class="small"><b>Blocco per tutte le app</b><br><span class="tiny">Blocca i siti pericolosi anche fuori dal browser (chiede la password di amministratore)</span></span><input id="ig-sys" type="checkbox" class="cb"></label>
+          <p class="small"><b>Altri sistemi</b></p>
+          <div class="row wrap">${OTHER_OS.map(([k, l]) => `<a class="btn sm" data-inst="${k}" download>${ic('download')} ${l}</a>`).join('')}</div>
+          <p class="small"><b>Linux da terminale</b></p><pre class="cmd" id="ig-sh" tabindex="0"></pre>
+          <button class="btn sm" data-copy-el="ig-sh">${ic('copy')} Copia il comando</button>
+        </div></details>
+        ${forOther ? '' : `<div class="row wrap"><button class="btn" data-act="recheck">${ic('refresh')} Ho installato: ricontrolla</button></div><p id="ig-res" class="small" role="status"></p>`}
       </div></div></div>`);
+    links();
+    $('#ig-name')?.addEventListener('input', links);
+    $('#ig-sys')?.addEventListener('change', links);
   }
 
   /* ------------------------------------------------------- render & eventi */
@@ -1060,7 +1078,7 @@
   }
 
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-prod],[data-ptab],[data-lookup],[data-go],[data-open],[data-block],[data-close],[data-act],[data-filter],[data-sample],[data-set],[data-theme-set],[data-motion],[data-hk],[data-tab],[data-shot],[data-vid],[data-quiz],[data-speak],[data-edit],[data-mode-set],[data-adv],[data-ob],[data-pair],[data-unpair],[data-copy],[data-ptype],[data-allow]');
+    const t = e.target.closest('[data-prod],[data-ptab],[data-lookup],[data-go],[data-open],[data-block],[data-close],[data-act],[data-filter],[data-sample],[data-set],[data-theme-set],[data-motion],[data-hk],[data-tab],[data-shot],[data-vid],[data-quiz],[data-speak],[data-edit],[data-mode-set],[data-adv],[data-ob],[data-pair],[data-unpair],[data-copy],[data-copy-el],[data-ptype],[data-allow]');
     if (!t) return;
     const d = t.dataset;
     if ('close' in d) { if (t === e.target || t.closest('button,a')) layer(''); return; }
@@ -1085,6 +1103,7 @@
       return;
     }
     if (d.speak) return speak(d.speak);
+    if (d.copyEl) { try { await navigator.clipboard.writeText($('#' + d.copyEl).textContent); t.innerHTML = `${ic('check')} Copiato`; } catch { announce('Copia non riuscita'); } return; }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); t.innerHTML = `${ic('check')} Copiato`; announce('Copiato'); } catch { announce('Copia non riuscita: seleziona il testo a mano'); } return; }
     if (d.edit) return editMember(d.edit);
     if (d.pair) return pairDialog(d.pair);
@@ -1108,6 +1127,7 @@
       case 'add-member': return editMember(null);
       case 'del-member': { G().members = G().members.filter(m => m.id !== d.id); await saveGroup(); await loadDevices(); layer(''); return render(); }
       case 'install': return installGuide();
+      case 'install-other': return installGuide(d.member, true);
       case 'recheck': { await detectLocal(); $('#ig-res').textContent = `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; render(); return; }
       case 'notif': { if ('Notification' in window) await Notification.requestPermission(); return render(); }
       case 'save-adv': {
@@ -1319,7 +1339,18 @@
       await step('Controllo di screenshot, foto e video', async () => [true, 'Da qualsiasi app: Condividi → FarmaScudo (installa l\'app dal menu del browser: "Aggiungi a schermata Home")']);
     } else {
       await step('Protezione del browser', async () => st.ext ? [true, `Estensione attiva (v${st.ext})`] : [false, 'Da installare: ti guidiamo noi tra un attimo']);
-      await step('Servizio di sistema', async () => st.agent ? [true, `Attivo · ${st.agent.systemBlock ? 'blocco per tutti i browser e le app' : 'notifiche e screenshot'}`] : [false, 'Da installare: un comando, ti guidiamo noi']);
+      await step('Servizio di sistema', async () => {
+        if (!st.agent) return [false, 'Da installare: un clic, ti guidiamo noi'];
+        // Collegamento automatico del servizio di sistema a questo centro di controllo
+        if (st.agent.mode !== 'gestita' && canAdmin()) {
+          try {
+            const { code } = await hubFetch('/api/pair', { method: 'POST', body: JSON.stringify({ member: meId() }) });
+            await fetch(AGENT + '/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hub: location.origin, code }) });
+            await detectLocal();
+          } catch { /* resta autonomo */ }
+        }
+        return [true, `Attivo${st.agent.mode === 'gestita' ? ' e collegato' : ''} · ${st.agent.systemBlock ? 'blocco per tutti i browser e le app' : 'notifiche e screenshot'}`];
+      });
     }
     await step('Notifiche', async () => {
       if (!('Notification' in window)) return [null, 'Non supportate da questo browser'];

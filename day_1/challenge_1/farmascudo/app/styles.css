@@ -594,3 +594,4 @@ details.examples { border-top: 1px dashed var(--line); padding-top: 10px; }
 details.examples > summary { color: var(--ink-2); font-weight: 600; }
 details.examples[open] > summary { margin-bottom: 10px; }
 .qr { width: 220px; height: 220px; padding: 0; border-radius: 12px; }
+a.btn { text-decoration: none; }

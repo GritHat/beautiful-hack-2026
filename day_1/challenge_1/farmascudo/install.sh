@@ -28,14 +28,17 @@ say() { printf '\033[1;32m✓\033[0m %s\n' "$1"; }
 info() { printf '  %s\n' "$1"; }
 OS="$(uname)"
 NODE="$(command -v node || true)"
+# Comando per i permessi di amministratore (l'installatore grafico usa pkexec al posto di sudo)
+SUDO="${FS_SUDO-sudo}"
+[ "$SUDO" = none ] && SUDO=sudo
 
 # ------------------------------------------------------------------ servizi
-install_service() { # nome, descrizione, argomenti (stringa)
-  name="$1"; desc="$2"; args="$3"
+install_service() { # nome, descrizione, script, argomenti (senza spazi)
+  name="$1"; desc="$2"; script="$3"; args="$4"
   if [ "$OS" = "Darwin" ]; then
     plist="$HOME/Library/LaunchAgents/app.farmascudo.$name.plist"
     mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-    progargs=""; for a in $args; do progargs="$progargs<string>$a</string>"; done
+    progargs="<string>$script</string>"; for a in $args; do progargs="$progargs<string>$a</string>"; done
     cat > "$plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -60,7 +63,7 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=$DIR
-ExecStart=$NODE $args
+ExecStart="$NODE" "$script" $args
 Restart=always
 RestartSec=5
 
@@ -88,9 +91,9 @@ if [ "$UNINSTALL" = 1 ]; then
   remove_service hub; remove_service agent
   if [ -f /etc/systemd/system/farmascudo-agent.service ] || [ -f /Library/LaunchDaemons/app.farmascudo.agent.plist ]; then
     echo "Rimuovo il servizio di sistema (serve la password di amministratore)…"
-    if [ "$OS" = "Darwin" ]; then sudo launchctl unload /Library/LaunchDaemons/app.farmascudo.agent.plist 2>/dev/null || true; sudo rm -f /Library/LaunchDaemons/app.farmascudo.agent.plist
-    else sudo systemctl disable --now farmascudo-agent 2>/dev/null || true; sudo rm -f /etc/systemd/system/farmascudo-agent.service; sudo systemctl daemon-reload; fi
-    sudo sed -i.bak '/# >>> FarmaScudo/,/# <<< FarmaScudo/d' /etc/hosts 2>/dev/null || true
+    if [ "$OS" = "Darwin" ]; then $SUDO launchctl unload /Library/LaunchDaemons/app.farmascudo.agent.plist 2>/dev/null || true; $SUDO rm -f /Library/LaunchDaemons/app.farmascudo.agent.plist
+    else $SUDO systemctl disable --now farmascudo-agent 2>/dev/null || true; $SUDO rm -f /etc/systemd/system/farmascudo-agent.service; $SUDO systemctl daemon-reload; fi
+    $SUDO sed -i.bak '/# >>> FarmaScudo/,/# <<< FarmaScudo/d' /etc/hosts 2>/dev/null || true
   fi
   say "FarmaScudo è stato rimosso. Per l'estensione: chrome://extensions → FarmaScudo → Rimuovi."
   exit 0
@@ -107,7 +110,7 @@ say "Componenti preparati (Node.js $MAJOR)"
 # ------------------------------------------------------- centro di controllo
 if [ -z "$HUB" ]; then
   HOSTARG=""; [ "$LAN" = 1 ] && HOSTARG="--host 0.0.0.0"
-  install_service hub "centro di controllo" "$DIR/scripts/serve.mjs $PORT $HOSTARG"
+  install_service hub "centro di controllo" "$DIR/scripts/serve.mjs" "$PORT $HOSTARG"
   say "Centro di controllo attivo su http://localhost:$PORT/app/ (si avvia da solo all'accensione)"
   [ "$LAN" = 1 ] && info "Telefoni e altri computer della rete lo raggiungono con l'indirizzo di questo computer"
   HUBURL="http://127.0.0.1:$PORT"
@@ -116,14 +119,15 @@ else
 fi
 
 # ------------------------------------------------------- servizio di sistema
-AGENTARGS="$DIR/agent/farmascudo-agent.mjs --hub $HUBURL"
+AGENT="$DIR/agent/farmascudo-agent.mjs"
+AGENTARGS="--hub $HUBURL"
 [ -n "$CODE" ] && AGENTARGS="$AGENTARGS --code $CODE"
 [ -n "$NAME" ] && AGENTARGS="$AGENTARGS --name $(printf '%s' "$NAME" | tr ' ' '_')"
 if [ "$SYSTEM" = 1 ]; then
   echo "Installo il servizio con il blocco di sistema (serve la password di amministratore)…"
   if [ "$OS" = "Darwin" ]; then
     TMP="$(mktemp)"
-    progargs=""; for a in $AGENTARGS --hosts --no-notify; do progargs="$progargs<string>$a</string>"; done
+    progargs="<string>$AGENT</string>"; for a in $AGENTARGS --hosts --no-notify; do progargs="$progargs<string>$a</string>"; done
     cat > "$TMP" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -132,14 +136,14 @@ if [ "$SYSTEM" = 1 ]; then
 <key>EnvironmentVariables</key><dict><key>FARMASCUDO_HOME</key><string>/Library/Application Support/FarmaScudo</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
 PL
-    sudo cp "$TMP" /Library/LaunchDaemons/app.farmascudo.agent.plist && sudo launchctl load /Library/LaunchDaemons/app.farmascudo.agent.plist
+    $SUDO cp "$TMP" /Library/LaunchDaemons/app.farmascudo.agent.plist && $SUDO launchctl load /Library/LaunchDaemons/app.farmascudo.agent.plist
   else
-    printf '[Unit]\nDescription=FarmaScudo – servizio di sistema\nAfter=network-online.target\n\n[Service]\nEnvironment=FARMASCUDO_HOME=/var/lib/farmascudo\nExecStart=%s %s --hosts --no-notify\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n' "$NODE" "$AGENTARGS" | sudo tee /etc/systemd/system/farmascudo-agent.service >/dev/null
-    sudo systemctl daemon-reload && sudo systemctl enable --now farmascudo-agent >/dev/null 2>&1 && sudo systemctl restart farmascudo-agent
+    printf '[Unit]\nDescription=FarmaScudo – servizio di sistema\nAfter=network-online.target\n\n[Service]\nEnvironment=FARMASCUDO_HOME=/var/lib/farmascudo\nExecStart="%s" "%s" %s --hosts --no-notify\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n' "$NODE" "$AGENT" "$AGENTARGS" | $SUDO tee /etc/systemd/system/farmascudo-agent.service >/dev/null
+    $SUDO systemctl daemon-reload && $SUDO systemctl enable --now farmascudo-agent >/dev/null 2>&1 && $SUDO systemctl restart farmascudo-agent
   fi
   say "Servizio di sistema attivo con blocco dei siti per tutti i browser e le app"
 else
-  install_service agent "servizio di sistema" "$AGENTARGS"
+  install_service agent "servizio di sistema" "$AGENT" "$AGENTARGS"
   say "Servizio di sistema attivo (notifiche, cartella screenshot, regole del centro di controllo)"
   info "Per bloccare i siti in tutti i browser e le app: sh install.sh --system"
 fi
@@ -156,5 +160,7 @@ info "2. Attiva \"Modalità sviluppatore\""
 info "3. \"Carica estensione non pacchettizzata\" → scegli la cartella: $DIR/extension"
 echo
 APP="http://localhost:$PORT/app/"; [ -n "$HUB" ] && APP="$HUB/app/"
-if command -v xdg-open >/dev/null 2>&1; then xdg-open "$APP" >/dev/null 2>&1 || true; elif command -v open >/dev/null 2>&1; then open "$APP" || true; fi
+if [ -z "$FS_NO_OPEN" ]; then
+  if command -v xdg-open >/dev/null 2>&1; then xdg-open "$APP" >/dev/null 2>&1 || true; elif command -v open >/dev/null 2>&1; then open "$APP" || true; fi
+fi
 say "Fatto. Apri $APP per completare la configurazione con un clic."

@@ -6,12 +6,8 @@ Siti reali verificati il 1° dicembre 2026 da una connessione italiana. Prima de
 
 ## Preparazione (5 minuti prima)
 
-```bash
-sh install.sh                       # centro di controllo + servizio di sistema, avvio automatico
-```
-
-1. Carica l'estensione: `chrome://extensions` → «Modalità sviluppatore» → «Carica estensione non pacchettizzata» → cartella `extension/`.
-2. Apri http://localhost:8080/app/ → «Proteggi tutta la famiglia».
+1. Apri l'installatore del tuo sistema (`dist/installers/`, da `npm run installers`) e premi **Installa**. Su Linux l'estensione si installa da sola; su Windows e macOS l'installatore guida gli ultimi due clic.
+2. Nell'app che si apre premi «Proteggi tutta la famiglia»: il servizio di sistema si collega da solo.
 3. Aggiungi una persona, per esempio «Nonna Anna» (Over 65), e **inquadra il QR con il telefono**: il telefono si collega in pochi secondi.
 4. Lascia l'app aperta su un secondo schermo: i blocchi arrivano in tempo reale, con una notifica.
 

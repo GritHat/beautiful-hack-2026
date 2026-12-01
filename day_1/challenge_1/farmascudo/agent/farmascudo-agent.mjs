@@ -124,18 +124,19 @@ async function hub(path, data, method = 'POST') {
   if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status });
   return j;
 }
-async function register() {
+async function register(code = opt('code')) {
   if (!conf.hub) return log('Modalità autonoma: protezione attiva su questo dispositivo, senza centro di controllo.');
-  if (conf.token && !opt('code')) return log(`Collegato al centro di controllo ${conf.hub} come "${conf.name}"`);
-  if (!opt('code')) return log(`Per collegarti a ${conf.hub} serve un codice: genera un codice nell'app (Persone e dispositivi → Collega un dispositivo) e avvia con --code 123456`);
+  if (conf.token && !code) return log(`Collegato al centro di controllo ${conf.hub} come "${conf.name}"`);
+  if (!code) return log(`In attesa di collegamento a ${conf.hub}: l'app lo collega da sola quando premi "Proteggi questo dispositivo".`);
   try {
-    const r = await hub('/api/devices/register', { code: String(opt('code')), name: conf.name, os: OS, type: 'agent', version: VERSION });
+    const r = await hub('/api/devices/register', { code: String(code), name: conf.name, os: OS, type: 'agent', version: VERSION });
     Object.assign(conf, { id: r.device.id, token: r.device.token, policy: r.policy });
     conf.blocklist = [...new Set([...conf.blocklist, ...r.blocklist])];
     F.addToBlocklist(r.blocklist);
     await saveConf();
     log(`Collegato al centro di controllo ${conf.hub}${r.policy.name ? ' · protegge ' + r.policy.name : ''} · protezione ${F.POLICIES[r.policy.policy]?.label.toLowerCase() || 'standard'}`);
-  } catch (e) { log('Collegamento non riuscito:', e.message); }
+    return true;
+  } catch (e) { log('Collegamento non riuscito:', e.message); return false; }
 }
 async function heartbeat() {
   if (!conf.hub || !conf.token) return;
@@ -195,6 +196,19 @@ function api() {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/status') return json(200, { app: 'farmascudo-agent', version: VERSION, os: OS, name: conf.name, mode: conf.token ? 'gestita' : 'autonoma', hub: conf.token ? conf.hub : null,
       policy: conf.policy, stats: conf.stats, ocr: ocrAvailable, systemBlock: hostsOk === true, blocklist: F.blocklist });
+    // Collegamento automatico dall'app (solo dallo stesso computer o dal centro di controllo configurato)
+    if (u.pathname === '/pair' && req.method === 'POST') {
+      if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });
+      let b = ''; for await (const c of req) { b += c; if (b.length > 4096) return json(413, {}); }
+      try {
+        const { hub: h, code } = JSON.parse(b);
+        if (h) conf.hub = String(h).replace(/\/$/, '');
+        conf.token = ''; conf.id = '';
+        const ok = await register(String(code || '').replace(/\D/g, ''));
+        await saveConf();
+        return json(ok ? 200 : 400, { ok: !!ok, mode: conf.token ? 'gestita' : 'autonoma' });
+      } catch { return json(400, { error: 'richiesta non valida' }); }
+    }
     if ((u.pathname === '/analyze' || u.pathname === '/report') && req.method === 'POST') {
       if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });
       let b = '';

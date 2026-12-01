@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installa FarmaScudo</title>
+<style>
+  :root { --bg: #f5f3ee; --surface: #fff; --ink: #15292a; --ink-2: #4b5f60; --line: #e3ded3; --brand: #0e5d57; --brand-2: #14857b; --brand-soft: #dff1ec;
+    --safe: #1b7349; --warn: #8f5300; --warn-soft: #fdf0d9; --danger: #b42727; --focus: #1c5fd1; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1717; --surface: #182424; --ink: #e8f0ee; --ink-2: #a9bbb8; --line: #2a3a3a; --brand: #3cc4ad; --brand-2: #5fd6c1; --brand-soft: #173a36; --safe: #4cc58a; --warn: #f0ad4e; --warn-soft: #3a2c14; --danger: #ff7a70; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 16px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Ubuntu, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  .top { padding: 28px 28px 30px; color: #fff; background: radial-gradient(120% 140% at 100% 0%, #2bb39a 0%, transparent 55%), linear-gradient(140deg, #0e5d57, #0a3f3b); }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .mark { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); }
+  .mark svg { width: 32px; height: 32px; }
+  .brand b { font-size: 1.35rem; display: block; letter-spacing: -.01em; }
+  .brand span { opacity: .85; font-size: .9rem; }
+  main { flex: 1; padding: 24px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { font-size: 1.55rem; margin: 0; line-height: 1.2; }
+  p { margin: 0; }
+  .muted { color: var(--ink-2); }
+  .small { font-size: .88rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .feat { display: grid; gap: 10px; }
+  .feat div { display: flex; gap: 10px; align-items: flex-start; }
+  .feat svg { flex: none; width: 22px; height: 22px; color: var(--brand); margin-top: 1px; }
+  button, .btn { font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 12px 20px; font-weight: 700; min-height: 44px; }
+  .primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .big { width: 100%; padding: 18px 24px; font-size: 1.2rem; }
+  .link { background: none; border: 0; color: var(--brand); padding: 8px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  h1:focus { outline: none; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .center { justify-content: center; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+  legend { font-weight: 700; margin-bottom: 8px; }
+  label.opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); cursor: pointer; }
+  label.opt input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--brand); flex: none; }
+  label.opt small { display: block; color: var(--ink-2); }
+  .field label { display: block; font-weight: 700; margin-bottom: 6px; font-size: .92rem; }
+  input[type=text], input[type=url] { width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .st { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 2px solid var(--line); }
+  .run .st { border-color: var(--brand); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .done .st { background: var(--safe); border-color: var(--safe); color: #fff; }
+  .warn .st { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .error .st { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .st svg { width: 15px; height: 15px; }
+  .steps small { display: block; color: var(--ink-2); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .run .st { animation: none; border-top-color: var(--brand); } }
+  .bar { height: 10px; border-radius: 10px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--brand); transition: width .4s; }
+  .notice { padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); }
+  .notice ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+  .kbd { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; background: var(--brand-soft); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+  .hero-ok { text-align: center; display: grid; gap: 10px; justify-items: center; }
+  .hero-ok .badge { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; background: var(--safe); color: #fff; }
+  .hero-ok .badge svg { width: 46px; height: 46px; }
+  [hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  footer { padding: 0 28px 18px; font-size: .78rem; color: var(--ink-2); text-align: center; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+    <div><b>FarmaScudo</b><span>Protezione dai farmaci falsi online</span></div></div>
+</header>
+<main id="main" aria-live="polite">
+
+  <!-- Schermata iniziale -->
+  <section id="s-home" hidden>
+    <h1 id="h-home" tabindex="-1">Proteggi questo computer</h1>
+    <p class="muted" id="p-home" style="margin-top:6px"></p>
+    <div class="card feat" style="margin-top:16px">
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Blocca i siti e gli annunci che vendono farmaci illegali o prodotti non conformi</span></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Spiega i rischi e propone alternative sicure</span></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span id="f-browsers">Funziona nei browser e si avvia da solo</span></div>
+    </div>
+    <button class="primary big" id="go" style="margin-top:18px">Installa</button>
+    <div class="row center"><button class="link" id="custom-open" aria-expanded="false" aria-controls="s-custom">Personalizza l'installazione</button></div>
+  </section>
+
+  <!-- Opzioni avanzate -->
+  <section id="s-custom" hidden>
+    <h1 id="h-custom" tabindex="-1">Personalizza</h1>
+    <fieldset>
+      <legend>Ruolo di questo computer</legend>
+      <label class="opt"><input type="radio" name="mode" value="hub"><span><b>Centro di controllo</b><small>Questo computer gestisce la protezione della famiglia o dell'organizzazione</small></span></label>
+      <label class="opt"><input type="radio" name="mode" value="join"><span><b>Collegato a un centro di controllo</b><small>Usa l'indirizzo e il codice che trovi nell'app di chi amministra (Persone → Collega)</small></span></label>
+    </fieldset>
+    <div id="join-fields" class="row" style="gap:12px" hidden>
+      <div class="field" style="flex:2;min-width:220px"><label for="hub">Indirizzo del centro di controllo</label><input id="hub" type="url" placeholder="http://192.168.1.10:8080" autocomplete="off"></div>
+      <div class="field" style="flex:1;min-width:120px"><label for="code">Codice</label><input id="code" type="text" inputmode="numeric" maxlength="7" placeholder="123 456" autocomplete="one-time-code"></div>
+    </div>
+    <div class="field"><label for="name">Nome di questo computer</label><input id="name" type="text" autocomplete="off"></div>
+    <fieldset id="browsers-box"><legend>Estensione nei browser</legend><div id="browsers" style="display:grid;gap:8px"></div></fieldset>
+    <fieldset><legend>Protezione aggiuntiva</legend>
+      <label class="opt"><input type="checkbox" id="system"><span><b>Blocco per tutte le app</b><small>I siti pericolosi vengono bloccati anche fuori dal browser. Chiede la password di amministratore.</small></span></label>
+    </fieldset>
+    <div class="row" style="margin-top:6px"><button class="primary" id="go2" style="flex:1">Installa</button><button id="back">Indietro</button></div>
+  </section>
+
+  <!-- Avanzamento -->
+  <section id="s-progress" hidden>
+    <h1 id="h-progress" tabindex="-1">Installazione in corso…</h1>
+    <div class="bar" role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="margin-top:12px"><i style="width:0%"></i></div>
+    <ol class="steps" id="steps" style="margin-top:14px"></ol>
+    <p class="small muted" id="hint" style="margin-top:6px">Puoi continuare a usare il computer. Se compare la richiesta della password o del firewall, conferma.</p>
+  </section>
+
+  <!-- Fine -->
+  <section id="s-done" hidden>
+    <div class="hero-ok"><span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+      <h1 id="h-done" tabindex="-1">Fatto! FarmaScudo è installato</h1><p class="muted" id="p-done"></p></div>
+    <div class="notice" id="manual" hidden>
+      <b>Ultimo passo: attiva l'estensione nel browser</b>
+      <p class="small" id="manual-why" style="margin-top:4px"></p>
+      <ol class="small">
+        <li><button id="open-ext">Apri la pagina delle estensioni</button></li>
+        <li>Attiva <b>Modalità sviluppatore</b> (in alto a destra)</li>
+        <li>Premi <b>Carica estensione non pacchettizzata</b> e scegli la cartella <span class="kbd" id="ext-path"></span> <button id="copy" class="link">Copia il percorso</button></li>
+      </ol>
+    </div>
+    <button class="primary big" id="open-app">Apri FarmaScudo</button>
+    <div class="row center"><button class="link" id="close">Chiudi</button></div>
+  </section>
+
+  <!-- Già installato -->
+  <section id="s-installed" hidden>
+    <h1 id="h-installed" tabindex="-1">FarmaScudo è già installato</h1>
+    <p class="muted" style="margin-top:6px">Puoi aggiornarlo all'ultima versione, cambiarne le impostazioni o rimuoverlo.</p>
+    <button class="primary big" id="update" style="margin-top:16px">Aggiorna</button>
+    <div class="row center"><button class="link" id="custom-open2">Cambia le impostazioni</button><button class="link" id="remove">Disinstalla</button></div>
+  </section>
+
+  <!-- Errore -->
+  <section id="s-error" hidden>
+    <h1 id="h-error" tabindex="-1">Qualcosa non ha funzionato</h1>
+    <p class="muted" id="p-error" style="margin-top:6px"></p>
+    <ol class="steps" id="steps-err" style="margin-top:12px"></ol>
+    <div class="row" style="margin-top:12px"><button class="primary" id="retry">Riprova</button><button id="close2">Chiudi</button></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+
+<script>
+  const TOKEN = '__TOKEN__';
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const api = (p, body) => fetch(p, { method: body ? 'POST' : 'GET', headers: { 'X-Token': TOKEN, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json());
+  const ICON = { done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>', warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 8v5M12 17h.01"/></svg>', error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M18 6 6 18M6 6l12 12"/></svg>' };
+  let S, mode = 'hub', last = null;
+
+  function show(id) {
+    for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 's-' + id;
+    const h = $('#h-' + id); if (h) h.focus();
+  }
+  function options() {
+    const browsers = [...document.querySelectorAll('#browsers input:checked')].map(i => i.value);
+    return { mode, hub: mode === 'join' ? $('#hub').value.trim() : '', code: mode === 'join' ? $('#code').value.replace(/\D/g, '') : '', name: $('#name').value.trim(),
+      system: $('#system').checked, extension: browsers.length > 0, browsers };
+  }
+  async function start(o) {
+    if (o.mode === 'join' && !/^https?:\/\/.+/.test(o.hub)) { show('custom'); $('#hub').focus(); $('#hub').setAttribute('aria-invalid', 'true'); return; }
+    last = o;
+    await api('/api/install', o);
+    show('progress');
+    poll();
+  }
+  async function poll() {
+    const j = await api('/api/progress');
+    const list = j.steps || [];
+    const html = list.map(s => `<li class="${s.status}"><span class="st" aria-hidden="true">${ICON[s.status] || ''}</span><div><b>${esc(s.label)}</b>${s.detail ? `<small>${esc(s.detail)}</small>` : ''}<span class="sr-only"> – ${{ run: 'in corso', done: 'completato', warn: 'da completare', error: 'errore' }[s.status]}</span></div></li>`).join('');
+    $('#steps').innerHTML = html;
+    const pc = Math.round((j.progress || 0) * 100);
+    $('.bar').setAttribute('aria-valuenow', pc); $('.bar i').style.width = pc + '%';
+    if (!j.done) return setTimeout(poll, 600);
+    if (j.failed) { $('#steps-err').innerHTML = html; $('#p-error').textContent = (list.find(s => s.status === 'error') || {}).detail || ''; return show('error'); }
+    if (j.result && j.result.uninstalled) { $('#h-done').textContent = 'FarmaScudo è stato rimosso'; $('#p-done').textContent = 'Per togliere l\'estensione: pagina delle estensioni del browser → FarmaScudo → Rimuovi.'; $('#open-app').hidden = true; $('#manual').hidden = true; return show('done'); }
+    $('#p-done').textContent = 'Si avvia da solo a ogni accensione. Completa la configurazione nell\'app con un clic.';
+    S.appUrl = (j.result && j.result.app) || 'http://127.0.0.1:8080/app/';
+    const manual = j.result && j.result.manualExtension;
+    $('#manual').hidden = !manual;
+    if (manual) { $('#manual-why').textContent = (list.find(s => s.id === 'ext') || {}).detail || ''; $('#ext-path').textContent = S.dest + (S.os === 'windows' ? '\\extension' : '/extension'); }
+    show('done');
+  }
+
+  (async () => {
+    S = await api('/api/state');
+    const c = S.config;
+    mode = c.hub ? 'join' : 'hub';
+    document.querySelector(`input[name=mode][value=${mode}]`).checked = true;
+    $('#join-fields').hidden = mode !== 'join';
+    $('#hub').value = c.hub || ''; $('#code').value = c.code || ''; $('#name').value = c.name || ''; $('#system').checked = !!c.system;
+    $('#p-home').textContent = c.hub ? `Questo computer verrà collegato al centro di controllo ${c.hub}${c.code ? '' : ' (ti chiederemo il codice)'}.`
+      : 'Questo computer diventerà il centro di controllo: potrai proteggere anche i dispositivi della tua famiglia o della tua organizzazione.';
+    S.browsers = S.browsers || [];
+    $('#browsers').innerHTML = S.browsers.length ? S.browsers.map(b => `<label class="opt"><input type="checkbox" value="${esc(b.id)}" checked><span><b>${esc(b.name)}</b><small>${b.auto ? 'Installazione automatica' : 'Installazione guidata in due clic'}</small></span></label>`).join('')
+      : '<p class="small muted">Nessun browser compatibile trovato (Chrome, Edge, Brave, Chromium). Il servizio di sistema protegge comunque il computer.</p>';
+    if (S.browsers.length) $('#f-browsers').textContent = `Funziona in ${S.browsers.map(b => b.name).join(', ')} e si avvia da solo`;
+    $('#foot').textContent = `Versione ${S.version} · ${{ windows: 'Windows', darwin: 'macOS', linux: 'Linux' }[S.os] || S.os} · I dati restano su questo computer`;
+    show(S.installed ? 'installed' : 'home');
+    setInterval(() => api('/api/ping').catch(() => {}), 10000);
+  })();
+
+  $('#go').onclick = () => (S.config.hub && !S.config.code) ? show('custom') : start(options());
+  $('#go2').onclick = () => start(options());
+  $('#update').onclick = () => start(options());
+  $('#custom-open').onclick = () => { $('#custom-open').setAttribute('aria-expanded', 'true'); show('custom'); };
+  $('#custom-open2').onclick = () => show('custom');
+  $('#back').onclick = () => show(S.installed ? 'installed' : 'home');
+  $('#retry').onclick = () => start(last || options());
+  for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = e => { mode = e.target.value; $('#join-fields').hidden = mode !== 'join'; };
+  $('#remove').onclick = async () => { if (!confirm('Vuoi davvero rimuovere FarmaScudo da questo computer?')) return; await api('/api/uninstall', {}); show('progress'); $('#h-progress').textContent = 'Rimozione in corso…'; poll(); };
+  $('#open-app').onclick = () => api('/api/open', { what: 'app', url: S.appUrl });
+  $('#open-ext').onclick = () => api('/api/open', { what: 'extensions', browser: (last && last.browsers[0]) || '' });
+  $('#copy').onclick = async () => { await api('/api/open', { what: 'copy' }); $('#copy').textContent = 'Copiato ✓'; };
+  const quit = () => api('/api/quit', {}).finally(() => window.close());
+  $('#close').onclick = quit; $('#close2').onclick = quit;
+</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import * as PACK from './pack.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
@@ -40,6 +41,108 @@ state.learned = (state.learned || []).filter(h => F.learnable(h));
 F.addToBlocklist(state.learned);
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => { await mkdir(join(ROOT, 'hub-data'), { recursive: true }); await writeFile(STATE_FILE, JSON.stringify(state, null, 1), { mode: 0o600 }); }, 200); };
+
+/* ------------------------------------------- pacchetti, estensione, installatori */
+const EXT_VERSION = JSON.parse(readFileSync(join(ROOT, 'extension', 'manifest.json'), 'utf8')).version;
+const STORE = { chrome: process.env.FS_STORE_ID || '', edge: process.env.FS_EDGE_STORE_ID || '' }; // ID negli store, quando pubblicata
+const dist = {};
+async function build(name) {
+  if (dist[name]) return dist[name];
+  const ext = () => PACK.listFiles(join(ROOT, 'extension'), { exclude: [/(^|\/)_metadata(\/|$)/] });
+  const prog = () => PACK.listFiles(ROOT, { exclude: PACK.PROGRAM_EXCLUDE });
+  if (name === 'extension.zip') dist[name] = await PACK.zip(await ext());
+  if (name === 'farmascudo.crx') dist[name] = PACK.crx3(await build('extension.zip'), await PACK.extensionKey(join(ROOT, 'hub-data', 'extension-key.pem')));
+  if (name === 'farmascudo.tar.gz') dist[name] = await PACK.targz(await prog(), 'farmascudo/');
+  if (name === 'farmascudo.zip') dist[name] = await PACK.zip(await prog(), 'farmascudo/');
+  return dist[name];
+}
+const extId = async () => PACK.extensionId(await PACK.extensionKey(join(ROOT, 'hub-data', 'extension-key.pem'))).id;
+// Indirizzo del centro visto da chi scarica (o quello indicato dall'app, es. l'indirizzo di rete locale)
+const baseOf = (req, url) => (url.searchParams.get('hub') || `${TLS ? 'https' : 'http'}://${req.headers.host}`).replace(/\/$/, '');
+// Installatori con interfaccia grafica (compilati con: npm run installers → dist/installers/).
+// Se mancano, vengono scaricati una volta dall'ultima release di GitHub.
+const RELEASE = process.env.FS_RELEASE_URL || 'https://github.com/GritHat/beautiful-hack-2026/releases/latest/download';
+const BINARIES = {
+  windows: ['FarmaScudo-Installa.exe', 'FarmaScudo-Installa.exe'], 'windows-arm': ['FarmaScudo-Installa-ARM.exe', 'FarmaScudo-Installa.exe'],
+  mac: ['FarmaScudo-Installa-Mac.zip', 'Installa FarmaScudo (Mac).zip'], 'mac-intel': ['FarmaScudo-Installa-Mac-Intel.zip', 'Installa FarmaScudo (Mac Intel).zip'],
+  linux: ['FarmaScudo-Installa-Linux', 'FarmaScudo-Installa-Linux'], 'linux-arm': ['FarmaScudo-Installa-Linux-ARM', 'FarmaScudo-Installa-Linux'],
+};
+async function binary(file) {
+  for (const p of [join(ROOT, 'dist', 'installers', file), join(ROOT, 'hub-data', 'installers', file)]) { try { return await readFile(p); } catch { /* prova il successivo */ } }
+  const r = await fetch(`${RELEASE}/${file}`, { signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error('installatore non disponibile');
+  const buf = Buffer.from(await r.arrayBuffer());
+  await mkdir(join(ROOT, 'hub-data', 'installers'), { recursive: true });
+  await writeFile(join(ROOT, 'hub-data', 'installers', file), buf);
+  return buf;
+}
+async function installer(req, res, url, os) {
+  const base = baseOf(req, url);
+  const q = k => String(url.searchParams.get(k) || '').replace(/[\u0000-\u001f"\\]/g, '').slice(0, 60);
+  const conf = { hub: base, code: q('code').replace(/\D/g, ''), name: q('name'), system: url.searchParams.get('system') === '1', store: STORE };
+  // Linux da terminale: script che scarica e avvia l'installatore
+  if (os === 'linux.sh') {
+    const vals = { HUB: base, CODE: conf.code, NAME: conf.name, SYSTEM: conf.system ? '1' : '0', SOURCE: `${base}/dist/farmascudo.tar.gz`, SUBDIR: 'farmascudo' };
+    const text = readFileSync(join(ROOT, 'installers', 'FarmaScudo-Installa-Linux.sh'), 'utf8').replace(/__([A-Z]+)__/g, (m, k) => k in vals ? vals[k].replace(/'/g, '') : m);
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(text);
+  }
+  const it = BINARIES[os];
+  if (!it) return json(res, 404, { error: 'sistema sconosciuto' });
+  let buf;
+  try { buf = await binary(it[0]); } catch { return json(res, 503, { error: 'Installatore non ancora compilato: esegui "npm run installers" sul computer del centro di controllo' }); }
+  conf.source = `${base}/dist/${os.startsWith('windows') ? 'farmascudo.zip' : 'farmascudo.tar.gz'}`; conf.subdir = 'farmascudo';
+  const cfgJson = Buffer.from(JSON.stringify(conf));
+  if (os.startsWith('mac')) {
+    // Pacchetto .app: la configurazione va in Contents/Resources/config.json (la firma del programma resta intatta)
+    const files = await unzipEntries(buf);
+    files.push({ rel: 'Installa FarmaScudo.app/Contents/Resources/config.json', data: cfgJson, mode: 0o644 });
+    buf = await PACK.zip(files);
+  } else {
+    const tail = Buffer.alloc(12); tail.writeUInt32LE(cfgJson.length, 0); tail.write('FSCONF01', 4);
+    buf = Buffer.concat([buf, cfgJson, tail]); // dati accodati all'eseguibile: letti dall'installatore all'avvio
+  }
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${it[1]}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+  res.end(buf);
+}
+// Legge le voci di uno ZIP prodotto da PACK.zip (deflate)
+async function unzipEntries(buf) {
+  const { inflateRawSync } = await import('node:zlib');
+  const out = [];
+  let i = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const n = buf.readUInt16LE(i + 10); let p = buf.readUInt32LE(i + 16);
+  for (let k = 0; k < n; k++) {
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32);
+    const attr = buf.readUInt32LE(p + 38), off = buf.readUInt32LE(p + 42), name = buf.toString('utf8', p + 46, p + 46 + nlen);
+    const lstart = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+    const raw = buf.subarray(lstart, lstart + csize);
+    out.push({ rel: name, data: method === 8 ? inflateRawSync(raw) : raw, mode: (attr >>> 16) & 0o777 });
+    p += 46 + nlen + elen + clen;
+  }
+  return out;
+}
+// Criteri per la distribuzione di massa (GPO su Windows, profilo MDM su macOS, criteri gestiti su Linux)
+async function policy(req, res, url, kind) {
+  const base = baseOf(req, url), id = await extId(), upd = `${base}/dist/updates.xml`, entry = `${id};${upd}`;
+  const out = {
+    'linux.json': ['application/json', JSON.stringify({ ExtensionInstallForcelist: [entry] }, null, 2)],
+    'windows.reg': ['text/plain', ['Windows Registry Editor Version 5.00', '', '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome\\ExtensionInstallForcelist]', `"1"="${entry}"`, '',
+      '[HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge\\ExtensionInstallForcelist]', `"1"="${entry}"`, ''].join('\r\n')],
+    'mac.mobileconfig': ['application/x-apple-aspen-config', `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array>
+${[['com.google.Chrome', 'chrome'], ['com.microsoft.Edge', 'edge']].map(([d, n]) => `<dict><key>PayloadType</key><string>${d}</string><key>PayloadIdentifier</key><string>app.farmascudo.${n}</string><key>PayloadUUID</key><string>${randomBytes(16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5')}</string><key>PayloadVersion</key><integer>1</integer><key>ExtensionInstallForcelist</key><array><string>${entry}</string></array></dict>`).join('\n')}
+</array>
+<key>PayloadDisplayName</key><string>FarmaScudo</string><key>PayloadIdentifier</key><string>app.farmascudo</string><key>PayloadType</key><string>Configuration</string>
+<key>PayloadUUID</key><string>${randomBytes(16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5')}</string><key>PayloadVersion</key><integer>1</integer>
+</dict></plist>
+`],
+  }[kind];
+  if (!out) return json(res, 404, { error: 'tipo sconosciuto' });
+  res.writeHead(200, { 'Content-Type': out[0], 'Content-Disposition': `attachment; filename="farmascudo-${kind}"` });
+  res.end(out[1]);
+}
 
 const clients = new Set();
 function broadcast(type, data) { for (const c of clients) c.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); }
@@ -137,6 +240,14 @@ async function api(req, res, url) {
       return json(res, 200, { device: { ...publicDevice(dev), token: dev.token }, policy: policyFor(dev.member), blocklist: F.blocklist, group: canWatch(dev) ? state.group : null });
     }
 
+    if (path === '/api/extension') {
+      const base = baseOf(req, url);
+      return json(res, 200, { id: await extId(), version: EXT_VERSION, updateUrl: `${base}/dist/updates.xml`, crx: `${base}/dist/farmascudo.crx`, store: STORE });
+    }
+    const inst = path.match(/^\/api\/installer\/(windows|windows-arm|mac|mac-intel|linux|linux-arm|linux\.sh)$/);
+    if (inst) return installer(req, res, url, inst[1]);
+    const pol = path.match(/^\/api\/policies\/(linux\.json|windows\.reg|mac\.mobileconfig)$/);
+    if (pol) return policy(req, res, url, pol[1]);
     if (path === '/api/analyze' && req.method === 'POST') { const b = await body(req); return json(res, 200, REPORT.build(b, b.policy ? { policy: b.policy } : {})); }
     if (path === '/api/blocklist') return json(res, 200, { domains: F.blocklist, learned: state.learned });
 
@@ -224,6 +335,16 @@ async function api(req, res, url) {
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
+  // Pacchetti per installatori e criteri dei browser
+  const d = url.pathname.match(/^\/dist\/(farmascudo\.(?:tar\.gz|zip|crx)|extension\.zip|updates\.xml)$/);
+  if (d) {
+    try {
+      if (d[1] === 'updates.xml') { res.writeHead(200, { 'Content-Type': 'text/xml' }); return res.end(PACK.updateManifest(await extId(), EXT_VERSION, `${baseOf(req, url)}/dist/farmascudo.crx`)); }
+      const buf = await build(d[1]);
+      res.writeHead(200, { 'Content-Type': d[1].endsWith('.crx') ? 'application/x-chrome-extension' : d[1].endsWith('.zip') ? 'application/zip' : 'application/gzip', 'Content-Length': buf.length });
+      return res.end(buf);
+    } catch (e) { res.writeHead(500); return res.end('Pacchetto non disponibile'); }
+  }
   const p = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
   if (p === '/') { res.writeHead(302, { Location: '/app/' }); return res.end(); }
   if (/^\/(hub-data|node_modules|\.git)/.test(p)) { res.writeHead(404); return res.end(); }

@@ -9,22 +9,51 @@ Questo è il branch **funzionamento reale**:
 
 Per la demo dal vivo vedi [PITCH.md](PITCH.md).
 
-## Installazione
+## Installazione con un clic
 
-| Dove | Comando | Cosa installa |
-|---|---|---|
-| Computer principale (Linux, macOS) | `sh install.sh` | centro di controllo + servizio di sistema, con avvio automatico; poi apre l'app |
-| Computer principale (Windows) | `powershell -ExecutionPolicy Bypass -File install.ps1` | come sopra |
-| Altro computer | `sh install.sh --hub http://IP:8080 --code 123456` | servizio di sistema collegato al gruppo (il comando con il codice si copia dall'app) |
-| Blocco per tutte le app | aggiungi `--system` (`-System` su Windows) | blocco dei siti in lista nera nel file `hosts`, valido per ogni browser e app; chiede la password di amministratore |
-| Telefono o tablet | inquadra il QR nell'app (Persone → Collega) | app collegata al gruppo: controllo di screenshot, foto e video con «Condividi → FarmaScudo» |
-| Disinstallazione | `sh install.sh --uninstall` | rimuove servizi e voci nel file `hosts` |
+**Installatore con interfaccia grafica** per Windows, macOS e Linux. Si apre, premi **Installa**, fa tutto da solo:
+- scarica Node.js se manca e installa FarmaScudo;
+- configura il centro di controllo, oppure il collegamento al tuo gruppo;
+- avvia il servizio di sistema e lo fa ripartire a ogni accensione;
+- configura l'estensione nei browser che trova (Chrome, Edge, Brave, Chromium).
 
-**Estensione del browser** (Chrome, Edge, Brave, Opera): `chrome://extensions` → «Modalità sviluppatore» → «Carica estensione non pacchettizzata» → cartella `extension/`. L'app rileva se l'estensione è attiva e ti guida.
+Con «Personalizza» scegli:
+- il ruolo del computer (centro di controllo o collegato a un centro);
+- indirizzo e codice del centro;
+- il nome del computer;
+- i browser in cui installare l'estensione;
+- il blocco per tutte le app.
 
-Poi apri l'app e premi **«Proteggi questo dispositivo»**. La configurazione mostra lo stato reale di ogni componente: centro di controllo, dati ufficiali, estensione, servizio di sistema, notifiche. Per ciò che manca, dà le istruzioni.
+Se FarmaScudo è già installato, offre **Aggiorna** e **Disinstalla**.
 
-Per sviluppo: `npm start` (solo questo computer), `npm run start:lan` (rete locale), `npm test`.
+| Dove | Come |
+|---|---|
+| **Primo computer** (diventa il centro di controllo) | scarica l'installatore per il tuo sistema (release del repository o `npm run installers` → `dist/installers/`) e premi **Installa**; poi l'app si apre e premi **«Proteggi questo dispositivo»**, che collega da sola anche il servizio di sistema |
+| **Altri computer** | nell'app: Persone → **Collega** → «Computer» → **Scarica l'installatore**. Il file contiene già indirizzo e codice del gruppo: basta premere **Installa** |
+| **Questo computer, dall'app** | «Installa la protezione» → scarica l'installatore per il sistema rilevato |
+| **Telefoni e tablet** | inquadra il QR (Persone → Collega → «Telefono») |
+| **Linux da terminale** | `curl -fsSL "<centro>/api/installer/linux.sh?code=…" \| sh` (il comando completo si copia dall'app) |
+| **Organizzazioni** | criteri per l'installazione silenziosa dell'estensione: `<centro>/api/policies/windows.reg` (GPO), `mac.mobileconfig` (MDM), `linux.json` |
+
+**L'estensione nei browser**, sistema per sistema:
+
+| Sistema | Cosa succede |
+|---|---|
+| **Linux** | Installazione **automatica**: criteri gestiti del browser con il pacchetto CRX firmato servito dal centro di controllo; chiede solo la password di amministratore. |
+| **Windows e macOS** | Chrome ed Edge permettono l'installazione automatica solo di estensioni dello store, o su computer gestiti da un'azienda (GPO o MDM). L'installatore apre la pagina delle estensioni, copia il percorso e guida gli ultimi due clic. |
+| **Dopo la pubblicazione** su Chrome Web Store ed Edge Add-ons | Avvia il centro con `FS_STORE_ID=<id>` e `FS_EDGE_STORE_ID=<id>`: gli installatori configurano il browser e basta premere «Attiva». |
+
+**Firma digitale.** Gli eseguibili non sono ancora firmati, quindi alla prima apertura:
+- **Windows** mostra «PC protetto da Windows» → *Ulteriori informazioni → Esegui comunque*;
+- **macOS** chiede conferma in *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*.
+
+Per la distribuzione pubblica servono un certificato di firma del codice (Windows) e un Apple Developer ID (macOS).
+
+**Per sviluppo:**
+- `npm start` (solo questo computer) o `npm run start:lan` (rete locale);
+- `npm run installers` (richiede Go 1.22+);
+- `npm test`;
+- `sh install.sh` resta disponibile per l'installazione da terminale su Linux e macOS.
 
 ### Funzionamento senza internet (facoltativo)
 
@@ -93,7 +122,9 @@ Le pagine e gli esiti sono descritti in `PITCH.md`.
 ## Struttura
 
 ```
-install.sh, install.ps1  installazione e disinstallazione
+installer/                installatore con interfaccia grafica (Go): Windows .exe, macOS .app, Linux
+installers/               installazione da terminale per Linux
+install.sh               installazione dei servizi (usata dagli installatori) e disinstallazione
 core/                    motore, verifica prodotto, sensibilizzazione, alternative lecite, esito compatto, esempi (test)
 data/                    open data (Ministero della Salute, AIFA) e lista nera iniziale
 app/                     PWA (vendor/: librerie facoltative per l'uso offline)
@@ -101,7 +132,7 @@ agent/                   servizio di sistema
 extension/               estensione MV3 (rules/ads.json: reti pubblicitarie)
 scripts/                 centro di controllo, build, aggiornamento dati
 demo/                    pagine di prova fittizie (in caso di problemi di rete)
-tests/                   31 test del motore
+tests/                   34 test (motore, impacchettamento)
 PITCH.md                 scaletta della demo dal vivo con i siti reali
 ```
 
