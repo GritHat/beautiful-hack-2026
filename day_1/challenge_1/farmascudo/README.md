@@ -1,13 +1,23 @@
-# FarmaScudo 1.1
+# FarmaScudo 1.2
 
-FarmaScudo blocca davvero i siti, le inserzioni, i messaggi e i video che vendono **farmaci in modo illegale** o **prodotti non conformi**: farmaci con ricetta venduti senza, farmacie non regolari, integratori spacciati per farmaci, usi, dosi o forme che non corrispondono a quelli approvati. Avvisa la persona, spiega i rischi e propone alternative lecite. Funziona per tutte le età, da solo su ogni dispositivo oppure con un centro di controllo per famiglie e organizzazioni.
+FarmaScudo protegge le persone dalla **vendita illegale di farmaci online** e dai **prodotti non conformi**. Blocca davvero siti, inserzioni, messaggi e video pericolosi su computer e telefono, spiega perché sono pericolosi e dice **cos'è davvero il prodotto**: farmaco con ricetta, da banco o integratore, per cosa è approvato, effetti collaterali, e se l'annuncio rispetta la sua classificazione. Funziona per tutte le età, da solo su ogni dispositivo oppure con un centro di controllo per famiglie e organizzazioni.
 
-Questo è il branch **funzionamento reale**:
-- nessun contenuto simulato;
-- configurazione, dispositivi, eventi e notifiche sono veri;
-- i siti vengono bloccati davvero.
+**La regola di fondo:** in Italia online si possono vendere solo farmaci senza obbligo di ricetta, e solo da farmacie e parafarmacie autorizzate. Per questo un farmaco con ricetta offerto in vendita online è **sempre bollino rosso**, chiunque sia il venditore e anche se descrizione ed effetti sono corretti. Fanno eccezione le pagine informative e le farmacie che lo offrono «solo con ricetta, su prenotazione e ritiro in farmacia».
 
-Per la demo dal vivo vedi [PITCH.md](PITCH.md).
+**Le parti del progetto** (descrizione completa in [PROGETTO.md](PROGETTO.md)):
+
+| Parte | Cosa fa |
+|---|---|
+| **Motore di analisi** (`core/`) | Stesso codice ovunque. Riconosce farmaci, anche con nomi camuffati, e integratori nella banca dati AIFA; controlla venditore (P.IVA negli open data, logo UE), canale, segnali di truffa e coerenza del prodotto (dosi, forme, usi approvati, ricetta in base al dosaggio) |
+| **App** (`app/`, web e telefono) | **Controlla**: screenshot, foto, video, testo, link o nome del prodotto, con il risultato diviso in «È sicuro comprarlo?» e «Cos'è davvero il prodotto?». Attività, famiglia e dispositivi, gioco «Occhio alla truffa», impostazioni accessibili |
+| **App Android** (`android/`) | Le stesse schermate, con la protezione del telefono: una VPN locale che filtra solo i nomi dei siti in tutte le app; quando blocca un sito apre la pagina di blocco sopra il browser. Più «Condividi → FarmaScudo», voce e notifiche |
+| **Estensione del browser** (`extension/`) | Blocca pagine e singoli contenuti (inserzioni, post, video, messaggi), blocco di rete, pubblicità e popup |
+| **Servizio di sistema** (`agent/`) | Notifiche, screenshot letti in automatico, blocco per tutte le app, voce di sistema |
+| **Centro di controllo** (`scripts/serve.mjs`) | Gruppo, persone e regole, collegamento con QR, avvisi in tempo reale, lista nera condivisa, proxy per i browser dei telefoni, distribuzione di installatori ed estensione |
+| **Bot di messaggistica** (`scripts/telegram.mjs`) | Riceve screenshot, foto, video, link e testi e risponde con rischio, classificazione e scheda del prodotto |
+| **Installatori** (`installer/`) | Un eseguibile con interfaccia grafica per Windows, macOS e Linux: un pulsante «Installa» |
+
+Tutto il funzionamento è reale: nessun contenuto simulato, dispositivi, eventi e notifiche veri, siti bloccati davvero. Per la demo dal vivo vedi [PITCH.md](PITCH.md).
 
 ## Installazione con un clic
 
@@ -31,7 +41,8 @@ Se FarmaScudo è già installato, offre **Aggiorna** e **Disinstalla**.
 | **Primo computer** (diventa il centro di controllo) | scarica l'installatore per il tuo sistema (release del repository o `npm run installers` → `dist/installers/`) e premi **Installa**; poi l'app si apre e premi **«Proteggi questo dispositivo»**, che collega da sola anche il servizio di sistema |
 | **Altri computer** | nell'app: Persone → **Collega** → «Computer» → **Scarica l'installatore**. Il file contiene già indirizzo e codice del gruppo: basta premere **Installa** |
 | **Questo computer, dall'app** | «Installa la protezione» → scarica l'installatore per il sistema rilevato |
-| **Telefoni e tablet** | inquadra il QR (Persone → Collega → «Telefono»), poi «Attiva la protezione del browser»: nelle impostazioni Wi‑Fi si imposta il proxy automatico `<centro>/proxy.pac` |
+| **Telefoni Android** | inquadra il QR (Persone → Collega → «Telefono») e tocca **Apri nell'app** (o **Scarica l'app Android**: `<centro>/dist/FarmaScudo.apk`), poi **Proteggi** e conferma la richiesta di Android. Facoltativo: «Pagina di blocco sopra il browser» |
+| **Altri telefoni e tablet** | inquadra il QR, poi «Attiva la protezione del browser»: nelle impostazioni Wi‑Fi si imposta il proxy automatico `<centro>/proxy.pac` |
 | **Linux da terminale** | `curl -fsSL "<centro>/api/installer/linux.sh?code=…" \| sh` (il comando completo si copia dall'app) |
 | **Organizzazioni** | criteri per l'installazione silenziosa dell'estensione: `<centro>/api/policies/windows.reg` (GPO), `mac.mobileconfig` (MDM), `linux.json` |
 
@@ -113,22 +124,22 @@ curl -fL -o vendor/tesseract/lang/eng.traineddata.gz https://cdn.jsdelivr.net/np
 | **Blocco di rete** | I siti in lista nera non vengono nemmeno caricati. La lista cresce da sola con i negozi bloccati per contenuto e viene condivisa dal centro di controllo con tutti i dispositivi | estensione (declarativeNetRequest) + servizio di sistema (file `hosts`, con `--system`) |
 | **Contenuti nella pagina** | Inserzioni sponsorizzate, post, video brevi dei social, messaggi delle app di messaggistica nella versione web e pubblicità negli iframe vengono oscurati uno per uno | estensione |
 | **Pubblicità e popup** | Blocco di 60 reti pubblicitarie e di popup, finestre aperte senza un clic, spazi pubblicitari. Si attiva o disattiva dal pannello dell'estensione | estensione |
-| **Screenshot, foto e video** | Lettura del testo sul dispositivo (Tesseract) e analisi | app (anche sul telefono, con «Condividi») + servizio di sistema (cartella degli screenshot) |
+| **Telefono** | La VPN locale dell'app Android controlla i nomi dei siti di tutte le app, anche fuori casa: lista nera subito, siti con nomi da farmacia valutati dal centro di controllo. Il sito bloccato risulta irraggiungibile e si apre la pagina di blocco di FarmaScudo | app Android |
+| **Screenshot, foto e video** | Lettura del testo sul dispositivo (Tesseract); nei video fotogrammi su tutta la durata, con una seconda lettura a colori invertiti per le scritte chiare | app (anche sul telefono, con «Condividi»), servizio di sistema (cartella degli screenshot), bot |
 | **Avvisi** | Notifica di sistema alla persona; notifica nel browser e registro in tempo reale per chi amministra (solo l'esito, salvo consenso) | estensione, servizio di sistema, app |
 
 ### Evitare i falsi positivi (verificato su siti reali)
 
 - **Pagine di vendita e pagine informative:** il motore distingue i negozi (carrello, «acquista», prezzi, dati strutturati di prodotto) dalle pagine che parlano di farmaci, come notizie, enciclopedie e siti istituzionali. Le pagine informative non vengono mai bloccate.
-- **Venditori verificati:** una farmacia con il logo comune UE collegato al Ministero e la P.IVA negli open data di farmacie e parafarmacie è un venditore verificato. Una farmacia o parafarmacia con P.IVA registrata riceve al massimo un avviso, mai un blocco.
+- **Venditori verificati:** una farmacia con il logo comune UE collegato al Ministero e la P.IVA negli open data di farmacie e parafarmacie è un venditore verificato. Una farmacia o parafarmacia con P.IVA registrata riceve al massimo un avviso, salvo che offra in vendita un farmaco con ricetta.
+- **Frasi che mettono in guardia:** «senza ricetta non me lo danno», gli SMS della farmacia per il ritiro, le notizie sui sequestri e le spiegazioni del medico non sono vendite.
+- **Grandi piattaforme:** motori di ricerca, social, marketplace e servizi non vengono mai bloccati per intero né messi in lista nera; si valutano i singoli contenuti.
+- **Lista nera condivisa:** impara solo dall'analisi di pagine intere con prove di vendita illegale, mai da screenshot o messaggi; chi amministra può togliere un sito.
 - **Coerenza del prodotto:** viene controllata sul singolo prodotto, cioè su parole vicine tra loro, e non sull'intero catalogo.
 - **Nomi comuni:** le parole comuni con cui iniziano alcuni nomi della banca dati AIFA (es. «soluzione») non vengono scambiate per farmaci.
 - **Lista nera:** non entrano mai indirizzi IP, `localhost`, nomi della rete locale o siti istituzionali.
 
-Risultato sulle pagine reali verificate per il pitch:
-- 7 farmacie illegali su 7 bloccate;
-- 8 farmacie e parafarmacie autorizzate o registrate su 8 senza blocco.
-
-Le pagine e gli esiti sono descritti in `PITCH.md`.
+Verifica su siti reali (anche con il livello di protezione rigoroso): nessuna delle farmacie e dei siti informativi leciti controllati viene bloccata; le farmacie illegali raggiungibili vengono bloccate. Più di 7.000 casi di prova tra messaggi, screenshot, siti e truffe, e 51 test automatici.
 
 ## Architettura
 
@@ -145,12 +156,14 @@ Le pagine e gli esiti sono descritti in `PITCH.md`.
   - chi amministra crea le persone con le regole adatte all'età (bambini, ragazzi, adulti, over 65) e collega i loro dispositivi con il QR o con un codice di 6 cifre (valido 15 minuti, monouso);
   - ogni dispositivo ha un proprio token;
   - chi non amministra vede solo sé stesso.
-- **Telefoni:** il QR contiene l'indirizzo di rete locale del centro di controllo (`npm run start:lan` o `install.sh`). Per installare l'app sul telefono e ricevere contenuti da «Condividi» serve HTTPS: avvia il centro con `--cert` e `--key` oppure pubblicalo dietro un proxy HTTPS.
+- **Telefoni:** il QR contiene l'indirizzo di rete locale del centro di controllo (`npm run start:lan` o `install.sh`). Su Android si usa l'app; nel browser del telefono, per installare la web app e ricevere contenuti da «Condividi» serve HTTPS: avvia il centro con `--cert` e `--key` oppure pubblicalo dietro un proxy HTTPS.
 - **Sicurezza del servizio di sistema:** l'API locale accetta richieste solo dall'estensione e dall'app (controllo dell'origine e JSON obbligatorio), così un sito qualsiasi non può inviare segnalazioni false.
 
 ## Limiti onesti
 
 - **Sul telefono** l'app Android protegge la navigazione di tutte le app (VPN locale sui nomi dei siti), ma non legge i messaggi delle altre app: si controllano con «Condividi». Su iOS serve ancora un'app nativa.
+- **Siti HTTPS:** né il proxy né la VPN possono sostituire una pagina cifrata con la pagina di blocco (servirebbe falsificare il certificato). Il browser mostra «sito non raggiungibile»; sull'app Android si apre sopra la pagina di blocco di FarmaScudo (permesso «Mostra sopra altre app»), altrimenti arriva una notifica.
+- **Fuori casa** il telefono blocca subito i siti già noti come pericolosi; quelli nuovi vengono valutati quando il centro di controllo è raggiungibile.
 - **L'elenco ufficiale dei siti autorizzati** del Ministero è protetto da una verifica anti-bot. Il riconoscimento usa il logo UE collegato al Ministero e la P.IVA negli open data.
 - **Le schede dei prodotti** sono sintesi informative per i prodotti più a rischio. Per gli altri medicinali FarmaScudo mostra classe ATC e principio attivo dalla banca dati AIFA.
 - **I prezzi dei farmaci da banco** sono liberi: FarmaScudo propone gli equivalenti AIFA e i comparatori, senza inventare prezzi.
