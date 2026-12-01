@@ -31,15 +31,26 @@ Se FarmaScudo è già installato, offre **Aggiorna** e **Disinstalla**.
 | **Primo computer** (diventa il centro di controllo) | scarica l'installatore per il tuo sistema (release del repository o `npm run installers` → `dist/installers/`) e premi **Installa**; poi l'app si apre e premi **«Proteggi questo dispositivo»**, che collega da sola anche il servizio di sistema |
 | **Altri computer** | nell'app: Persone → **Collega** → «Computer» → **Scarica l'installatore**. Il file contiene già indirizzo e codice del gruppo: basta premere **Installa** |
 | **Questo computer, dall'app** | «Installa la protezione» → scarica l'installatore per il sistema rilevato |
-| **Telefoni e tablet** | inquadra il QR (Persone → Collega → «Telefono») |
+| **Telefoni e tablet** | inquadra il QR (Persone → Collega → «Telefono»), poi «Attiva la protezione del browser»: nelle impostazioni Wi‑Fi si imposta il proxy automatico `<centro>/proxy.pac` |
 | **Linux da terminale** | `curl -fsSL "<centro>/api/installer/linux.sh?code=…" \| sh` (il comando completo si copia dall'app) |
 | **Organizzazioni** | criteri per l'installazione silenziosa dell'estensione: `<centro>/api/policies/windows.reg` (GPO), `mac.mobileconfig` (MDM), `linux.json` |
+
+**Protezione del browser sul telefono.** I browser per telefono non accettano estensioni esterne. Il centro di controllo avviato per la rete locale fa quindi anche da **proxy di filtro** (porta 8899):
+- il telefono lo usa grazie al file di configurazione automatica `proxy.pac`, impostato nel Wi‑Fi;
+- vale per tutti i browser e le app sulla rete di casa; fuori casa il telefono si collega direttamente;
+- blocca i siti in lista nera e quelli vietati da chi amministra;
+- controlla al volo i siti con nomi da farmacia e aggiunge quelli illegali alla lista nera del gruppo;
+- per le pagine `https` il telefono mostra un errore di connessione e l'avviso arriva nell'app; le pagine `http` mostrano la schermata di blocco.
+
+**Disinstallazione rapida per i test:**
+- Linux e macOS: `sh uninstall-all.sh` (o `npm run uninstall-all`; con `--keep-data` mantiene gruppo e dispositivi). Toglie servizi, processi, programma, dati, criteri dei browser e file `hosts`.
+- Windows: `%LOCALAPPDATA%\FarmaScudo\FarmaScudo.exe --uninstall`, oppure riapri l'installatore → «Disinstalla».
 
 **L'estensione nei browser**, sistema per sistema:
 
 | Sistema | Cosa succede |
 |---|---|
-| **Linux** | Installazione **automatica**: criteri gestiti del browser con il pacchetto CRX firmato servito dal centro di controllo; chiede solo la password di amministratore. |
+| **Linux** | Installazione **automatica** in Chrome, Chromium, Brave, Edge, Thorium, Vivaldi e Opera: criteri gestiti del browser con il pacchetto CRX firmato servito dal centro di controllo; chiede solo la password di amministratore. Firefox non è supportato. |
 | **Windows e macOS** | Chrome ed Edge permettono l'installazione automatica solo di estensioni dello store, o su computer gestiti da un'azienda (GPO o MDM). L'installatore apre la pagina delle estensioni, copia il percorso e guida gli ultimi due clic. |
 | **Dopo la pubblicazione** su Chrome Web Store ed Edge Add-ons | Avvia il centro con `FS_STORE_ID=<id>` e `FS_EDGE_STORE_ID=<id>`: gli installatori configurano il browser e basta premere «Attiva». |
 
@@ -133,6 +144,8 @@ extension/               estensione MV3 (rules/ads.json: reti pubblicitarie)
 scripts/                 centro di controllo, build, aggiornamento dati
 demo/                    pagine di prova fittizie (in caso di problemi di rete)
 tests/                   34 test (motore, impacchettamento)
+uninstall-all.sh         disinstallazione completa (test)
+app/game.js              gioco «Occhio alla truffa»
 PITCH.md                 scaletta della demo dal vivo con i siti reali
 ```
 

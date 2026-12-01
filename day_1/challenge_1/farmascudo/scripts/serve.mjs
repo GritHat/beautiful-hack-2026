@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import * as PACK from './pack.mjs';
+import { startProxy, pacFile } from './proxy.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
@@ -23,12 +24,16 @@ const arg = k => { const i = args.indexOf('--' + k); return i < 0 ? null : args[
 const PORT = +args.find(a => /^\d+$/.test(a)) || 8080;
 const HOST = arg('host') || '127.0.0.1';
 const TLS = arg('cert') && arg('key') ? { cert: readFileSync(arg('cert')), key: readFileSync(arg('key')) } : null;
-const STATE_FILE = join(ROOT, 'hub-data', 'state.json');
+// Cartella dei dati del centro (gruppo, dispositivi, chiave dell'estensione): --data <cartella> per più istanze
+const DATA_DIR = arg('data') || process.env.FS_DATA_DIR || join(ROOT, 'hub-data');
+const STATE_FILE = join(DATA_DIR, 'state.json');
 
 // Motore condiviso (lo stesso di app, estensione e servizio di sistema)
 const require = createRequire(import.meta.url);
 for (const f of ['data/data.js', 'core/products.js', 'core/engine.js', 'core/education.js', 'core/offers.js', 'core/report.js']) require(join(ROOT, f));
-const F = globalThis.FarmaScudo, REPORT = globalThis.FarmaScudoReport;
+const F = globalThis.FarmaScudo, REPORT = globalThis.FarmaScudoReport, EDU = globalThis.FarmaScudoEdu;
+// Proxy di filtro per i telefoni (attivo quando il centro è raggiungibile dalla rete locale)
+const PROXY_PORT = +(arg('proxy-port') || process.env.FS_PROXY_PORT || 8899);
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4',
@@ -40,7 +45,7 @@ try { state = { ...state, ...JSON.parse(await readFile(STATE_FILE, 'utf8')) }; }
 state.learned = (state.learned || []).filter(h => F.learnable(h));
 F.addToBlocklist(state.learned);
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => { await mkdir(join(ROOT, 'hub-data'), { recursive: true }); await writeFile(STATE_FILE, JSON.stringify(state, null, 1), { mode: 0o600 }); }, 200); };
+const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => { await mkdir(DATA_DIR, { recursive: true }); await writeFile(STATE_FILE, JSON.stringify(state, null, 1), { mode: 0o600 }); }, 200); };
 
 /* ------------------------------------------- pacchetti, estensione, installatori */
 const EXT_VERSION = JSON.parse(readFileSync(join(ROOT, 'extension', 'manifest.json'), 'utf8')).version;
@@ -51,12 +56,12 @@ async function build(name) {
   const ext = () => PACK.listFiles(join(ROOT, 'extension'), { exclude: [/(^|\/)_metadata(\/|$)/] });
   const prog = () => PACK.listFiles(ROOT, { exclude: PACK.PROGRAM_EXCLUDE });
   if (name === 'extension.zip') dist[name] = await PACK.zip(await ext());
-  if (name === 'farmascudo.crx') dist[name] = PACK.crx3(await build('extension.zip'), await PACK.extensionKey(join(ROOT, 'hub-data', 'extension-key.pem')));
+  if (name === 'farmascudo.crx') dist[name] = PACK.crx3(await build('extension.zip'), await PACK.extensionKey(join(DATA_DIR, 'extension-key.pem')));
   if (name === 'farmascudo.tar.gz') dist[name] = await PACK.targz(await prog(), 'farmascudo/');
   if (name === 'farmascudo.zip') dist[name] = await PACK.zip(await prog(), 'farmascudo/');
   return dist[name];
 }
-const extId = async () => PACK.extensionId(await PACK.extensionKey(join(ROOT, 'hub-data', 'extension-key.pem'))).id;
+const extId = async () => PACK.extensionId(await PACK.extensionKey(join(DATA_DIR, 'extension-key.pem'))).id;
 // Indirizzo del centro visto da chi scarica (o quello indicato dall'app, es. l'indirizzo di rete locale)
 const baseOf = (req, url) => (url.searchParams.get('hub') || `${TLS ? 'https' : 'http'}://${req.headers.host}`).replace(/\/$/, '');
 // Installatori con interfaccia grafica (compilati con: npm run installers → dist/installers/).
@@ -68,12 +73,12 @@ const BINARIES = {
   linux: ['FarmaScudo-Installa-Linux', 'FarmaScudo-Installa-Linux'], 'linux-arm': ['FarmaScudo-Installa-Linux-ARM', 'FarmaScudo-Installa-Linux'],
 };
 async function binary(file) {
-  for (const p of [join(ROOT, 'dist', 'installers', file), join(ROOT, 'hub-data', 'installers', file)]) { try { return await readFile(p); } catch { /* prova il successivo */ } }
+  for (const p of [join(ROOT, 'dist', 'installers', file), join(DATA_DIR, 'installers', file)]) { try { return await readFile(p); } catch { /* prova il successivo */ } }
   const r = await fetch(`${RELEASE}/${file}`, { signal: AbortSignal.timeout(60000) });
   if (!r.ok) throw new Error('installatore non disponibile');
   const buf = Buffer.from(await r.arrayBuffer());
-  await mkdir(join(ROOT, 'hub-data', 'installers'), { recursive: true });
-  await writeFile(join(ROOT, 'hub-data', 'installers', file), buf);
+  await mkdir(join(DATA_DIR, 'installers'), { recursive: true });
+  await writeFile(join(DATA_DIR, 'installers', file), buf);
   return buf;
 }
 async function installer(req, res, url, os) {
@@ -145,7 +150,13 @@ ${[['com.google.Chrome', 'chrome'], ['com.microsoft.Edge', 'edge']].map(([d, n])
 }
 
 const clients = new Set();
-function broadcast(type, data) { for (const c of clients) c.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); }
+// Chi amministra o riceve gli avvisi vede tutto; ogni altro dispositivo solo i propri eventi.
+function broadcast(type, data) {
+  for (const c of clients) {
+    if (type === 'event' && !canWatch(c.dev) && data.deviceId !== c.dev.id) continue;
+    c.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+}
 
 function lanUrls() {
   if (HOST === '127.0.0.1' || HOST === 'localhost') return [];
@@ -161,8 +172,9 @@ const canWatch = dev => ['admin', 'guardian'].includes(roleOf(dev));
 const publicDevice = d => ({ id: d.id, name: d.name, os: d.os, type: d.type, member: d.member, lastSeen: d.lastSeen, stats: d.stats, version: d.version, created: d.created });
 function policyFor(memberId) {
   const m = memberOf(memberId);
-  return m ? { member: m.id, name: m.name, role: m.role, age: m.age, policy: m.policy, unlock: m.unlock, notifyDanger: m.notifyDanger, notifyWarning: m.notifyWarning, simple: m.simple, share: m.share }
-    : { policy: 'standard', unlock: 'self', notifyDanger: false, simple: false, share: false };
+  const lists = { allow: state.group?.allow || [], block: state.group?.block || [] }; // siti consentiti/bloccati da chi amministra
+  return m ? { member: m.id, name: m.name, role: m.role, age: m.age, policy: m.policy, unlock: m.unlock, notifyDanger: m.notifyDanger, notifyWarning: m.notifyWarning, simple: m.simple, share: m.share, ...lists }
+    : { policy: 'standard', unlock: 'self', notifyDanger: false, simple: false, share: false, ...lists };
 }
 
 /* --------------------------------------------------------------------- utilità */
@@ -179,7 +191,7 @@ const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.lengt
 function auth(req, url) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, '') || url.searchParams.get('token') || '';
   const d = state.devices.find(x => same(x.token, tok));
-  if (d) d.lastSeen = Date.now();
+  if (d) { d.lastSeen = Date.now(); d.ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, ''); }
   return d || null;
 }
 function newDevice(b, member) {
@@ -190,7 +202,9 @@ function newDevice(b, member) {
   broadcast('devices', {});
   return dev;
 }
+const domains = l => [...new Set((Array.isArray(l) ? l : []).map(d => String(d).toLowerCase().trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(d => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)))].slice(0, 500);
 const sanitizeGroup = g => ({
+  allow: domains(g.allow), block: domains(g.block),
   mode: ['personal', 'family', 'org'].includes(g.mode) ? g.mode : 'personal', name: String(g.name || '').slice(0, 80),
   members: (g.members || []).slice(0, 200).map(m => ({ id: String(m.id).slice(0, 20), name: String(m.name || '').slice(0, 60), age: m.age, role: ['admin', 'guardian', 'member'].includes(m.role) ? m.role : 'member',
     color: String(m.color || '').slice(0, 9), policy: m.policy, unlock: m.unlock, notifyDanger: !!m.notifyDanger, notifyWarning: !!m.notifyWarning, simple: !!m.simple, share: !!m.share,
@@ -213,7 +227,7 @@ async function api(req, res, url) {
     if (path === '/api/hello') {
       const local = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
       // Il percorso sul disco serve solo a chi usa questo computer (istruzioni per installare estensione e servizio)
-      return json(res, 200, { app: 'farmascudo-hub', version: '1.1', setup: !!state.group, lan: lanUrls(), https: !!TLS, ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
+      return json(res, 200, { app: 'farmascudo-hub', version: '1.1', setup: !!state.group, lan: lanUrls(), https: !!TLS, proxy: proxy ? PROXY_PORT : null, ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
     }
 
     // Prima configurazione: crea il gruppo e registra questo dispositivo come amministratore.
@@ -312,7 +326,6 @@ async function api(req, res, url) {
     }
     if (path === '/api/events' && req.method === 'GET') return canWatch(dev) ? json(res, 200, state.events.slice(0, 200)) : json(res, 200, state.events.filter(e => e.deviceId === dev.id).slice(0, 100));
     if (path === '/api/stream') {
-      if (!canWatch(dev)) return json(res, 403, { error: 'non autorizzato' });
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
       res.write('retry: 3000\n\n');
       const c = { res, dev };
@@ -334,6 +347,13 @@ async function api(req, res, url) {
 
 async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
+  // Configurazione automatica del proxy per i telefoni (Impostazioni Wi‑Fi → Proxy → Automatico)
+  if (url.pathname === '/proxy.pac') {
+    if (!proxy) { res.writeHead(404); return res.end('Proxy non attivo: avvia il centro di controllo per la rete locale'); }
+    const hubHost = String(req.headers.host || '').replace(/:\d+$/, '');
+    res.writeHead(200, { 'Content-Type': 'application/x-ns-proxy-autoconfig', 'Cache-Control': 'no-store' });
+    return res.end(pacFile(hubHost, PROXY_PORT, hubHost));
+  }
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
   // Pacchetti per installatori e criteri dei browser
   const d = url.pathname.match(/^\/dist\/(farmascudo\.(?:tar\.gz|zip|crx)|extension\.zip|updates\.xml)$/);
@@ -357,10 +377,33 @@ async function handler(req, res) {
   } catch { res.writeHead(404); res.end('Non trovato'); }
 }
 
+// Blocco dal proxy dei telefoni: evento per l'app (dispositivo e chi amministra) e lista nera del gruppo
+const recent = new Map();
+function proxyBlocked({ host, reasons, product, known, device, ip }) {
+  const k = host + '|' + ip;
+  if (recent.get(k) > Date.now() - 120e3) return; // i browser ripetono le richieste: un solo avviso ogni 2 minuti
+  recent.set(k, Date.now());
+  const ev = { id: randomBytes(6).toString('hex'), time: Date.now(), deviceId: device?.id || null, member: device?.member || null, shared: true,
+    ad: { title: host, text: '', url: `https://${host}/`, channel: 'web', kind: 'web', source: `${device?.name || 'Telefono'} · rete di casa` },
+    result: { level: 'danger', score: 100, kind: 'web', verdict: 'Pericoloso: bloccato', reasons: reasons.slice(0, 5), product: product ? `${product.actual}${product.consistent ? '' : ': ' + product.issues[0]}` : '' } };
+  state.events = [ev, ...state.events].slice(0, 500);
+  if (device) { device.stats.blocked++; device.stats.scanned++; }
+  if (!known) learn({ ad: ev.ad, result: ev.result });
+  save();
+  broadcast('event', ev);
+}
+let proxy = null;
+if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !args.includes('--no-proxy')) {
+  proxy = startProxy({ port: PROXY_PORT, F, REPORT, EDU, lists: () => ({ allow: state.group?.allow || [], block: state.group?.block || [] }),
+    deviceByIp: ip => state.devices.filter(d => d.ip === ip).sort((a, b) => b.lastSeen - a.lastSeen)[0], onBlock: proxyBlocked });
+  proxy.server.on('error', e => { console.log(`  Proxy per i telefoni non avviato (porta ${PROXY_PORT}: ${e.code})`); proxy = null; });
+}
+
 (TLS ? https(TLS, handler) : http(handler)).listen(PORT, HOST, () => {
   const base = `${TLS ? 'https' : 'http'}://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`;
   console.log(`FarmaScudo – centro di controllo\n  Apri l'app:            ${base}/app/`);
   for (const u of lanUrls()) console.log(`  Dalla rete locale:     ${u}/app/   (telefoni e altri computer)`);
   if (!lanUrls().length) console.log('  Solo da questo computer. Per collegare telefoni e altri PC: npm run start:lan');
+  else if (proxy) console.log(`  Protezione dei telefoni: proxy sulla porta ${PROXY_PORT} · configurazione automatica ${lanUrls()[0]}/proxy.pac`);
   console.log(state.group ? `  Gruppo: ${state.group.name || state.group.mode} · ${state.devices.length} dispositivi collegati` : '  Primo avvio: apri l\'app e premi "Proteggi questo dispositivo"');
 });

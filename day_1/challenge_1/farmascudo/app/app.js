@@ -268,7 +268,7 @@
   const navLabel = l => l || (G()?.mode === 'family' ? 'Famiglia' : G()?.mode === 'org' ? 'Persone e dispositivi' : 'Dispositivi');
   const visibleNav = () => NAV.filter(([id]) => id !== 'group' || canWatch());
   const TABS = () => [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['product', 'Prodotto', 'pill'], ['activity', 'Attività', 'activity'], ...(canWatch() ? [['group', null, 'users']] : []), ['more', 'Altro', 'menu']];
-  const protectionOk = () => !!(st.ext || st.agent);
+  const protectionOk = () => !!(st.ext || st.agent || st.proxy);
 
   function renderNav() {
     const blocked = st.feed.filter(f => f.r.level === 'danger').length;
@@ -338,7 +338,8 @@
 
   REGION.layers = () => {
     const L = [
-      ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : mobile() ? 'Non disponibile sul telefono: usa "Condividi → FarmaScudo"' : 'Estensione non rilevata in questo browser. Se l\'hai appena installata, ricarica questa pagina (F5).', st.ext ? 'ok' : mobile() ? 'na' : 'todo'],
+      mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa: blocca i siti pericolosi in tutti i browser e le app del telefono' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi, ti guidiamo noi' : 'Non disponibile: il centro di controllo va avviato per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
+        : ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : 'Estensione non rilevata in questo browser. Se l\'hai appena installata, ricarica questa pagina (F5).', st.ext ? 'ok' : 'todo'],
       ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.systemBlock ? 'blocco di sistema per tutti i browser e le app' : 'notifiche e cartella screenshot'} · modalità ${esc(st.agent.mode)}` : mobile() ? 'Non disponibile sul telefono' : 'Non installato', st.agent ? 'ok' : mobile() ? 'na' : 'todo'],
       ['link', 'Centro di controllo', st.dev && st.hub.ok ? `${MODES[G()?.mode || 'personal']?.label || ''} · ${plural(st.devices.length || 1, 'dispositivo', 'dispositivi')}` : st.dev ? 'Non raggiungibile in questo momento' : 'Non collegato', st.dev && st.hub.ok ? 'ok' : st.dev ? 'todo' : 'na'],
     ];
@@ -867,20 +868,27 @@
   }
 
   /* ---------------------------------------------------------------- impara */
-  V.learn = () => `${topbar('Impara a riconoscere i farmaci falsi', 'Due minuti per proteggere te e chi ti sta vicino')}
-    <div class="grid g-3">${EDU.FACTS.map(f => `<div class="card stat"><p class="n" style="color:var(--danger)">${f.n}</p><p class="small">${esc(f.t)}</p><p class="tiny" style="margin-top:6px">Fonte: <a href="${EDU.SOURCES[f.src].url}" target="_blank" rel="noopener">${EDU.SOURCES[f.src].label}</a></p></div>`).join('')}</div>
-    <div class="section-title"><h2>Come comprare farmaci in sicurezza</h2>${speakBtn(EDU.SAFE_STEPS.map(s => s.t + '. ' + s.d).join(' '))}</div>
-    <ol class="grid g-2 steps-big">${EDU.SAFE_STEPS.map((s, i) => `<li class="card"><span class="num" aria-hidden="true">${i + 1}</span><h3>${esc(s.t)}</h3><p class="small muted" style="margin-top:6px">${esc(s.d)}</p></li>`).join('')}</ol>
-    <div class="section-title"><h2>I campanelli d'allarme</h2></div>
-    <div class="card"><ul class="alarms">${[['"Senza ricetta" per un farmaco che la richiede', 'shieldX'], ['Venduto su social, video, chat, SMS o siti di annunci', 'chat'], ['"Link in bio", "scrivimi in privato", codici sconto', 'video'],
-      ['Nome del farmaco scritto in modo strano: 0zempic, V1agra', 'text'], ['Pagamento con ricariche, criptovalute, gift card', 'euro'], ['Promesse miracolose, "prima e dopo", finti medici', 'alert'],
-      ['Integratori che promettono di curare malattie', 'pill'], ['Spedizione "anonima" o dall\'estero, prezzo troppo basso', 'send']].map(([t, i]) => `<li>${ic(i)}<span>${t}</span></li>`).join('')}</ul></div>
-    <div class="section-title"><h2>Mettiti alla prova</h2></div>
-    <div class="grid g-2">${EDU.QUIZ.map((q, n) => `<fieldset class="card quiz" id="lq${n}"><legend>${esc(q.q)}</legend>${q.o.map((o, i) => `<button class="qopt" data-quiz="lq${n}" data-ok="${i === q.c}" data-explain="${esc(q.e)}">${esc(o)}</button>`).join('')}<p class="qres" aria-live="polite"></p></fieldset>`).join('')}</div>
-    <div class="section-title"><h2>I rischi, farmaco per farmaco</h2></div>
-    <div class="grid g-2">${Object.values(EDU.TOPICS).map(t => `<details class="card topic"><summary><h3>${esc(t.title)}</h3></summary><ul class="risks">${t.risks.map(r => `<li>${esc(r)}</li>`).join('')}</ul><p class="tiny">Fonte: <a href="${EDU.SOURCES[t.src].url}" target="_blank" rel="noopener">${EDU.SOURCES[t.src].label}</a></p></details>`).join('')}</div>
-    <div class="card flat tip" style="margin-top:18px"><div class="row wrap" style="gap:14px">${ic('call')}<div style="flex:1;min-width:220px"><b>Hai già comprato o preso un farmaco sospetto?</b><p class="small">Non usarlo e parlane con il medico o il farmacista. Puoi segnalarlo ad AIFA o ai Carabinieri NAS chiamando il 112.</p></div>
-      <a class="btn" href="https://www.aifa.gov.it/it/web/guest/contrasto-al-crimine-farmaceutico" target="_blank" rel="noopener">${ic('external')} AIFA</a></div></div>`;
+  V.learn = () => {
+    const rules = window.FSGame ? FSGame.rules() : [];
+    return `${topbar('Impara a riconoscere le truffe', 'Allenati con esempi simulati: alla fine saprai riconoscerle da solo')}
+    <section class="learn-hero" aria-labelledby="lh-t">
+      <div class="lh-ic" aria-hidden="true">🕵️</div>
+      <div><h2 id="lh-t">Occhio alla truffa</h2>
+        <p>4 esempi inventati ma realistici: messaggi, pubblicità e siti di vendita. Per ognuno decidi se ti fideresti. <b>Nessun tempo, nessun punteggio:</b> se sbagli, ne parliamo insieme e lo riproviamo.</p>
+        <button class="btn primary big xl" data-act="game">${ic('play')} ${rules.length ? 'Fai un altro giro' : 'Inizia l\'allenamento'}</button></div>
+    </section>
+    ${rules.length ? `<section class="card" style="margin-top:18px" aria-labelledby="rules-t"><h2 id="rules-t">🏅 Le tue Regole d'Oro del Buon Senso</h2>
+      <ol class="gold-rules">${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ol>
+      <div class="row wrap">${speakBtn(rules.join(' '), 'Ascolta le regole')}</div></section>` : ''}
+    <details class="card" style="margin-top:18px"><summary><h2 style="display:inline">Approfondisci: dati e rischi</h2></summary>
+      <div class="grid g-3" style="margin-top:14px">${EDU.FACTS.map(f => `<div class="card flat stat"><p class="n" style="color:var(--danger)">${f.n}</p><p class="small">${esc(f.t)}</p><p class="tiny" style="margin-top:6px">Fonte: <a href="${EDU.SOURCES[f.src].url}" target="_blank" rel="noopener">${EDU.SOURCES[f.src].label}</a></p></div>`).join('')}</div>
+      <h3 style="margin:18px 0 10px">Come comprare farmaci in sicurezza</h3>
+      <ol class="grid g-2 steps-big">${EDU.SAFE_STEPS.map((x, i) => `<li class="card flat"><span class="num" aria-hidden="true">${i + 1}</span><h3>${esc(x.t)}</h3><p class="small muted" style="margin-top:6px">${esc(x.d)}</p></li>`).join('')}</ol>
+      <h3 style="margin:18px 0 10px">I rischi, farmaco per farmaco</h3>
+      <div class="grid g-2">${Object.values(EDU.TOPICS).map(t => `<details class="card flat topic"><summary><h3>${esc(t.title)}</h3></summary><ul class="risks">${t.risks.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>`).join('')}</div>
+    </details>
+    <div class="card flat tip" style="margin-top:18px"><div class="row wrap" style="gap:14px">${ic('call')}<div style="flex:1;min-width:220px"><b>Hai già comprato o preso un farmaco sospetto?</b><p class="small">Non usarlo e parlane con il medico o il farmacista. Puoi segnalarlo ad AIFA o ai Carabinieri NAS chiamando il 112.</p></div></div></div>`;
+  };
 
   /* --------------------------------------------------------------- fonti */
   V.sources = () => {
@@ -933,8 +941,9 @@
             <div><label class="lbl" for="t-block">Blocca da punteggio: <span id="t-block-v">${a.block_t}</span></label><input id="t-block" type="range" min="20" max="100" value="${a.block_t}"></div>
             <div><label class="lbl" for="t-warn">Avvisa da punteggio: <span id="t-warn-v">${a.warn_t}</span></label><input id="t-warn" type="range" min="5" max="80" value="${a.warn_t}"></div>
           </div>
-          <div><label class="lbl" for="allow">Siti sempre consentiti (uno per riga)</label><textarea id="allow" rows="3" style="min-height:80px" placeholder="es. farmaciadifiducia.it">${esc(a.allow)}</textarea></div>
-          <div><label class="lbl" for="block">Siti sempre bloccati (uno per riga)</label><textarea id="block" rows="3" style="min-height:80px">${esc(a.block)}</textarea></div>
+          <div><label class="lbl" for="allow">Siti sempre consentiti (uno per riga)</label><textarea id="allow" rows="3" style="min-height:80px" placeholder="es. farmaciadifiducia.it">${esc(canAdmin() && G() ? (G().allow || []).join('\n') : a.allow)}</textarea></div>
+          <div><label class="lbl" for="block">Siti sempre bloccati (uno per riga)</label><textarea id="block" rows="3" style="min-height:80px">${esc(canAdmin() && G() ? (G().block || []).join('\n') : a.block)}</textarea></div>
+          ${canAdmin() && G() ? '<p class="tiny">Valgono per tutto il gruppo: estensioni, servizi di sistema e telefoni.</p>' : ''}
           <div class="row wrap"><button class="btn sm" data-act="save-adv">${ic('check')} Salva</button><button class="btn sm" data-act="export">${ic('download')} Esporta configurazione</button></div>
         </section>
         <section class="card stack" aria-labelledby="pri-t">
@@ -954,6 +963,25 @@
 
   V.more = () => `${topbar('Altro', 'Tutte le funzioni')}
     <div class="stack">${visibleNav().filter(([id]) => !['home', 'scan', 'product', 'activity', 'group'].includes(id)).map(([id, l, i]) => `<button class="card click row" data-go="${id}" style="text-align:left;width:100%">${ic(i)} <b>${navLabel(l)}</b><span style="margin-left:auto" aria-hidden="true">→</span></button>`).join('')}</div>`;
+
+  /* --------------------------------- protezione del browser sul telefono (proxy del centro) */
+  function phoneGuide() {
+    const pac = `${location.origin}/proxy.pac`;
+    const ios = detectOS() === 'iphone';
+    layer(`<div class="overlay" data-close><div class="drawer narrow" role="dialog" aria-modal="true" aria-labelledby="pg-t">
+      <div class="dhead"><h2 id="pg-t" class="h3">Proteggi il browser del telefono</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
+      <div class="dbody">
+        <p class="small">Con un'impostazione del Wi‑Fi, FarmaScudo blocca i siti pericolosi in <b>tutti i browser e le app</b> del telefono quando sei sulla rete di casa. Fuori casa il telefono naviga normalmente.</p>
+        <p class="lbl">Indirizzo da inserire</p>
+        <pre class="cmd" id="pac-url" tabindex="0">${esc(pac)}</pre>
+        <button class="btn primary" data-copy-el="pac-url">${ic('copy')} Copia l'indirizzo</button>
+        <ol class="small install-steps">${(ios ? ['Apri <b>Impostazioni → Wi‑Fi</b>', 'Tocca <b>ⓘ</b> accanto alla rete di casa', 'In fondo: <b>Configura proxy → Automatico</b>', 'Incolla l\'indirizzo nel campo <b>URL</b> e tocca <b>Salva</b>']
+          : ['Apri <b>Impostazioni → Rete e Internet → Wi‑Fi</b>', 'Tocca la rete di casa, poi l\'icona della matita o <b>Modifica</b>', 'In <b>Opzioni avanzate → Proxy</b> scegli <b>Configurazione automatica</b>', 'Incolla l\'indirizzo nel campo <b>URL PAC</b> e salva']).map(x => `<li>${x}</li>`).join('')}</ol>
+        <button class="btn" data-act="recheck">${ic('refresh')} Ho fatto: verifica</button>
+        <p id="ig-res" class="small" role="status"></p>
+        <p class="tiny">Sui siti cifrati (https) il telefono mostra un errore di connessione al posto della pagina pericolosa: l'avviso con la spiegazione arriva in questa app. Per controllare messaggi e video usa anche «Condividi → FarmaScudo».</p>
+      </div></div></div>`);
+  }
 
   /* --------------------------------- installazione con un clic (eseguibile con interfaccia) */
   const OSINST = {
@@ -1108,7 +1136,11 @@
     if (d.edit) return editMember(d.edit);
     if (d.pair) return pairDialog(d.pair);
     if (d.unpair) { if (!confirm('Scollegare questo dispositivo?')) return; await hubFetch('/api/devices/' + d.unpair, { method: 'DELETE' }).catch(() => {}); await loadDevices(); return render(); }
-    if (d.allow) { st.adv.allow = [st.adv.allow, d.allow].filter(Boolean).join('\n'); store.set('adv', st.adv); t.outerHTML = `<span class="badge b-info" role="status">${ic('check')} ${esc(d.allow)} consentito su questa app</span>`; return; }
+    if (d.allow) {
+      st.adv.allow = [st.adv.allow, d.allow].filter(Boolean).join('\n'); store.set('adv', st.adv);
+      if (canAdmin() && G()) { G().allow = [...new Set([...(G().allow || []), d.allow])]; await saveGroup(); }
+      t.outerHTML = `<span class="badge b-info" role="status">${ic('check')} ${esc(d.allow)} consentito ${canAdmin() && G() ? 'per tutto il gruppo' : 'su questa app'}</span>`; return;
+    }
     if (d.ptype) {
       $$('[data-ptype]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
       $('#pt-panel').hidden = d.ptype !== 'phone'; $('#pc-panel').hidden = d.ptype !== 'pc'; return;
@@ -1126,12 +1158,14 @@
       case 'reanalyze': { const preview = $(`${OUT} .shot-prev, ${OUT} .frames`)?.outerHTML || ''; finishMedia($('#ocr-text').value, { label: 'Screenshot', kindHint: d.kind, fromOcr: true, preview }); return; }
       case 'add-member': return editMember(null);
       case 'del-member': { G().members = G().members.filter(m => m.id !== d.id); await saveGroup(); await loadDevices(); layer(''); return render(); }
-      case 'install': return installGuide();
+      case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') render(); });
+      case 'install': return mobile() ? phoneGuide() : installGuide();
       case 'install-other': return installGuide(d.member, true);
-      case 'recheck': { await detectLocal(); $('#ig-res').textContent = `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; render(); return; }
+      case 'recheck': { await detectLocal(); $('#ig-res').textContent = mobile() ? (st.proxy ? '✓ Protezione del browser attiva' : 'Non ancora attiva: controlla l\'indirizzo e che il telefono sia sulla rete di casa') : `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; refresh(); return; }
       case 'notif': { if ('Notification' in window) await Notification.requestPermission(); return render(); }
       case 'save-adv': {
         st.adv.allow = $('#allow').value; st.adv.block = $('#block').value;
+        if (canAdmin() && G()) { G().allow = st.adv.allow.split(/[\s,]+/).filter(Boolean); G().block = st.adv.block.split(/[\s,]+/).filter(Boolean); await saveGroup(); }
         if ($('#t-block')) { st.adv.block_t = +$('#t-block').value; st.adv.warn_t = +$('#t-warn').value; }
         store.set('adv', st.adv); applyCustom(); announce('Configurazione salvata'); t.innerHTML = `${ic('check')} Salvato`; return;
       }
@@ -1212,7 +1246,7 @@
   }
   let es = null;
   function connectStream() {
-    if (!canWatch() || !('EventSource' in window)) return;
+    if (!st.dev || !('EventSource' in window)) return;
     es?.close();
     es = new EventSource('/api/stream?token=' + encodeURIComponent(st.dev.token));
     es.addEventListener('event', ev => {
@@ -1220,8 +1254,10 @@
       if (!item) return;
       item.fresh = true;
       const notifyMe = item.member === meId() || (memberOf(item.member)?.notifyDanger && item.r.level === 'danger') || (memberOf(item.member)?.notifyWarning && item.r.level === 'warning');
-      if (item.r.level === 'danger' && item.device !== st.dev.id) toast(item);
-      if (notifyMe && item.device !== st.dev.id && item.r.level !== 'safe') systemNotify(item);
+      // Blocchi di questo dispositivo fatti dal proxy (telefono) o da altri dispositivi del gruppo
+      const fromProxy = /rete di casa/.test(item.ad.source || '');
+      if (item.r.level === 'danger' && (item.device !== st.dev.id || fromProxy)) toast(item);
+      if ((notifyMe || fromProxy) && item.r.level !== 'safe' && (item.device !== st.dev.id || fromProxy)) systemNotify(item);
       if (!$('#layer').innerHTML) refresh();
     });
     es.addEventListener('devices', () => loadDevices().then(() => !$('#layer').innerHTML && refresh()));
@@ -1232,7 +1268,15 @@
   /* ------------------------------ rilevamento reale di estensione e servizio */
   async function detectLocal() {
     st.ext = document.documentElement.dataset.farmascudoExt || null;
-    if (mobile()) { st.agent = null; return; }
+    if (mobile()) {
+      st.agent = null;
+      // Protezione del browser del telefono: risponde solo se la navigazione passa dal proxy del centro di controllo
+      if (location.protocol === 'http:') {
+        try { const c = new AbortController(); setTimeout(() => c.abort(), 2500); st.proxy = (await (await fetch('http://farmascudo.check/', { signal: c.signal, cache: 'no-store' })).json()).ok === true; }
+        catch { st.proxy = false; }
+      }
+      return;
+    }
     try {
       const ctl = new AbortController(); setTimeout(() => ctl.abort(), 1200);
       st.agent = await (await fetch(AGENT + '/status', { signal: ctl.signal })).json();
@@ -1337,6 +1381,7 @@
     await step('Dati ufficiali', async () => [!!meta, `${n('aifa-confezioni')} medicinali AIFA · ${n('farmacie')} farmacie e ${n('parafarmacie')} parafarmacie (dati del ${meta ? new Date(meta.updated).toLocaleDateString('it-IT') : '—'})`]);
     if (mobile()) {
       await step('Controllo di screenshot, foto e video', async () => [true, 'Da qualsiasi app: Condividi → FarmaScudo (installa l\'app dal menu del browser: "Aggiungi a schermata Home")']);
+      await step('Protezione del browser', async () => st.proxy ? [true, 'Attiva sulla rete di casa'] : st.hub.proxy ? [false, 'Da attivare nelle impostazioni Wi‑Fi: ti guidiamo noi'] : [null, 'Disponibile quando il centro di controllo è avviato per la rete locale']);
     } else {
       await step('Protezione del browser', async () => st.ext ? [true, `Estensione attiva (v${st.ext})`] : [false, 'Da installare: ti guidiamo noi tra un attimo']);
       await step('Servizio di sistema', async () => {
@@ -1357,16 +1402,16 @@
       if (Notification.permission === 'default') { try { await Promise.race([Notification.requestPermission(), sleep(6000)]); } catch { /* ignora */ } }
       return Notification.permission === 'granted' ? [true, 'Riceverai un avviso quando blocchiamo qualcosa'] : [false, 'Non attive: puoi attivarle dalle Impostazioni'];
     });
-    const done = protectionOk() || mobile();
+    const done = protectionOk();
     $('#onb-ic').innerHTML = ic(done ? 'shieldCheck' : 'shield');
     $('#onb-t').textContent = done ? 'Fatto! Sei protetto' : 'Quasi fatto';
     $('#onb-p').textContent = done ? (mobile() ? 'Usa "Condividi → FarmaScudo" per controllare quello che ricevi.' : 'Da adesso blocchiamo le offerte illegali di farmaci.') : 'Manca l\'ultimo passo per bloccare davvero la navigazione: installa l\'estensione e il servizio di sistema.';
-    box.insertAdjacentHTML('beforeend', `<div class="row wrap" style="justify-content:center">${!done ? `<button class="btn primary big" id="onb-install">${ic('download')} Installa la protezione</button>` : ''}<button class="btn ${done ? 'primary big xl' : 'ghost light-ghost'}" id="onb-go">${ic('check')} ${done ? 'Inizia' : 'Lo faccio dopo'}</button></div>`);
+    box.insertAdjacentHTML('beforeend', `<div class="row wrap" style="justify-content:center">${!done && (!mobile() || st.hub.proxy) ? `<button class="btn primary big" id="onb-install">${ic('download')} ${mobile() ? 'Attiva la protezione del browser' : 'Installa la protezione'}</button>` : ''}<button class="btn ${done ? 'primary big xl' : 'ghost light-ghost'}" id="onb-go">${ic('check')} ${done ? 'Inizia' : 'Lo faccio dopo'}</button></div>`);
     $(done ? '#onb-go' : '#onb-install').focus();
     if (st.settings.speak) speak($('#onb-t').textContent + '. ' + $('#onb-p').textContent);
     const finish = () => { history.replaceState(null, '', location.pathname + '#home'); st.route = 'home'; layer(''); render(); connectStream(); };
     $('#onb-go').onclick = finish;
-    $('#onb-install')?.addEventListener('click', () => { finish(); installGuide(); });
+    $('#onb-install')?.addEventListener('click', () => { finish(); mobile() ? phoneGuide() : installGuide(); });
   }
 
   /* ----------------------------------------- contenuti condivisi da altre app */

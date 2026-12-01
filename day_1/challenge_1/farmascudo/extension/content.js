@@ -164,7 +164,7 @@
       ${r.product ? productHtml(r.product) : ''}
       ${eduHtml(r.education)}
       <p class="fs-note">Se ti serve un farmaco, chiedi al medico o al farmacista. Online si comprano solo farmaci senza ricetta, da farmacie con il logo del Ministero della Salute.</p>
-      <div class="fs-actions"><button class="fs-btn fs-primary" id="fs-back">← Torna indietro</button></div>
+      <div class="fs-actions"><button class="fs-btn fs-primary" id="fs-back">← Torna indietro</button><button class="fs-btn" id="fs-listen">🔊 Ascolta</button></div>
       <div id="fs-unlock-box">${!hasExt ? '' : unlockMode === 'self' ? '<button class="fs-link" id="fs-unlock">Ho capito i rischi: mostra comunque la pagina</button>'
         : '<p class="fs-note">Questo sito può essere consentito solo da chi amministra la protezione.</p>'}</div>
     </div>`;
@@ -173,6 +173,12 @@
     document.querySelectorAll('video, audio').forEach(v => v.pause());
     o.querySelector('#fs-h').focus();
     o.querySelector('#fs-back').onclick = () => (history.length > 1 ? history.back() : location.replace('about:blank'));
+    o.querySelector('#fs-listen').onclick = () => {
+      if (!('speechSynthesis' in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance([o.querySelector('h1').textContent, o.querySelector('.fs-lead').textContent, ...[...o.querySelectorAll('li')].map(l => l.textContent.replace('✕', ''))].join('. '));
+      u.lang = 'it-IT'; speechSynthesis.speak(u);
+    };
     o.querySelector('#fs-unlock')?.addEventListener('click', () => {
       o.querySelector('#fs-unlock-box').innerHTML = `<label class="fs-confirm"><input type="checkbox" id="fs-ok"> Ho letto i rischi e non comprerò farmaci da questo sito</label><button class="fs-btn" id="fs-show">Mostra la pagina</button>`;
       o.querySelector('#fs-show').onclick = () => {

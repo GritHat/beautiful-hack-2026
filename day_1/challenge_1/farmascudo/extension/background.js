@@ -17,7 +17,9 @@ async function syncBlockRules() {
   const { learned = [], agentList = [] } = await get(['learned', 'agentList']);
   const { allowed = [] } = await chrome.storage.session.get('allowed');
   F.addToBlocklist([...learned, ...agentList]);
-  const domains = F.blocklist.filter(d => F.learnable(d) && !allowed.includes(d));
+  const groupAllow = policy.allow || [];
+  F.addToBlocklist(policy.block || []);
+  const domains = F.blocklist.filter(d => F.learnable(d) && !allowed.includes(d) && !groupAllow.some(a => d === a || d.endsWith('.' + a)));
   const old = await chrome.declarativeNetRequest.getDynamicRules();
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: old.map(r => r.id),
@@ -97,7 +99,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const results = msg.items.map(it => {
         const url = it.url ? (/^https?:/.test(it.url) ? it.url : 'https://' + it.url) : msg.page.url;
         const r = REPORT.build({ key: it.key, text: it.text, title: it.title, url, channel: it.channel || msg.page.channel, kind: it.kind, commerce: it.commerce, html: msg.page.links }, policy);
-        if (allowed.includes(host) && it.key === 'page') { r.level = 'safe'; r.allowed = true; }
+        const groupOk = (policy.allow || []).some(a => host === a || host.endsWith('.' + a));
+        if ((allowed.includes(host) || groupOk) && it.key === 'page') { r.level = 'safe'; r.allowed = true; }
         return { ...r, text: it.text.slice(0, 2000), url, channel: it.channel || msg.page.channel };
       });
       await record(results, { host, url: msg.page.url });

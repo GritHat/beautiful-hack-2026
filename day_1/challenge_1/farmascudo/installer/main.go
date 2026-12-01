@@ -149,6 +149,15 @@ func main() {
 	if handled := platformArgs(os.Args[1:]); handled {
 		return
 	}
+	// Disinstallazione senza interfaccia (per i test): FarmaScudo-Installa --uninstall
+	if len(os.Args) > 1 && os.Args[1] == "--uninstall" {
+		if err := removeAll(destDir()); err != nil {
+			fmt.Println("Disinstallazione non completa:", err)
+			os.Exit(1)
+		}
+		fmt.Println("FarmaScudo è stato disinstallato. Riavvia il browser per rimuovere l'estensione installata automaticamente.")
+		return
+	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	token = hex.EncodeToString(b)

@@ -55,7 +55,13 @@ const saveConf = async () => { await mkdir(CONF_DIR, { recursive: true }); await
 const log = (...a) => console.log(new Date().toLocaleTimeString('it-IT'), ...a);
 
 /* ---------------------------------------------------------------- analisi */
-const analyze = ad => REPORT.build(ad, { policy: conf.policy.policy, simple: conf.policy.simple, audience: conf.policy.age });
+const allowed = host => (conf.policy.allow || []).some(d => host === d || host.endsWith('.' + d));
+const analyze = ad => {
+  const r = REPORT.build(ad, { policy: conf.policy.policy, simple: conf.policy.simple, audience: conf.policy.age });
+  const host = F.hostOf(ad.url || '');
+  if (host && allowed(host)) Object.assign(r, { level: 'safe', action: 'allow', verdict: 'Sito consentito da chi amministra' });
+  return r;
+};
 
 async function handle(ad, origin) {
   const res = analyze(ad);
@@ -143,6 +149,7 @@ async function heartbeat() {
   try {
     const r = await hub('/api/heartbeat', { stats: conf.stats });
     if (JSON.stringify(r.policy) !== JSON.stringify(conf.policy)) { conf.policy = r.policy; log('Regole aggiornate dal centro di controllo:', F.POLICIES[r.policy.policy]?.label || r.policy.policy); }
+    if (r.policy.block?.length) { const nb = r.policy.block.filter(d => !conf.blocklist.includes(d)); if (nb.length) { conf.blocklist.push(...nb); F.addToBlocklist(nb); syncHosts(); } }
     const add = r.blocklist.filter(d => F.learnable(d) && !conf.blocklist.includes(d));
     if (add.length) { conf.blocklist.push(...add); F.addToBlocklist(add); log(`Lista nera condivisa: +${add.length} siti`); syncHosts(); }
     await saveConf();

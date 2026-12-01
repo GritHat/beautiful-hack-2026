@@ -63,12 +63,22 @@
   [hidden] { display: none !important; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   footer { padding: 0 28px 18px; font-size: .78rem; color: var(--ink-2); text-align: center; }
+  .a11y { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .a11y button { background: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.4); padding: 8px 14px; font-size: .9rem; }
+  .a11y button[aria-pressed="true"] { background: #fff; color: #0a3f3b; }
+  html.big { font-size: 125%; } html.big body { font-size: 20px; }
+  html.hc { --ink-2: var(--ink); --line: var(--ink); } html.hc .card, html.hc label.opt { border-width: 2px; }
 </style>
 </head>
 <body>
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
     <div><b>FarmaScudo</b><span>Protezione dai farmaci falsi online</span></div></div>
+  <div class="a11y" role="group" aria-label="Accessibilità">
+    <button id="a-speak" aria-pressed="false">🔊 Leggi ad alta voce</button>
+    <button id="a-big" aria-pressed="false">A+ Testo più grande</button>
+    <button id="a-hc" aria-pressed="false">◐ Contrasto elevato</button>
+  </div>
 </header>
 <main id="main" aria-live="polite">
 
@@ -156,10 +166,30 @@
   const ICON = { done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>', warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 8v5M12 17h.01"/></svg>', error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M18 6 6 18M6 6l12 12"/></svg>' };
   let S, mode = 'hub', last = null;
 
+  // Lettura ad alta voce: legge la schermata corrente e, se attiva, ogni nuova schermata
+  let reading = false;
+  const voice = 'speechSynthesis' in window;
+  function readScreen() {
+    if (!voice || !reading) return;
+    const sec = [...document.querySelectorAll('main > section')].find(s => !s.hidden);
+    if (!sec) return;
+    const parts = [...sec.querySelectorAll('h1, p, li, legend, label.opt b, label.opt small, .notice b')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim());
+    const btns = [...sec.querySelectorAll('button.primary')].filter(e => e.offsetParent !== null).map(e => 'Pulsante: ' + e.textContent.trim());
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance([...parts, ...btns].join('. ')); u.lang = 'it-IT'; u.rate = .95;
+    speechSynthesis.speak(u);
+  }
   function show(id) {
     for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 's-' + id;
     const h = $('#h-' + id); if (h) h.focus();
+    setTimeout(readScreen, 150);
   }
+  const toggle = (btn, fn) => btn.onclick = () => { const on = btn.getAttribute('aria-pressed') !== 'true'; btn.setAttribute('aria-pressed', on); fn(on); try { localStorage.setItem('fsi.' + btn.id, on ? '1' : ''); } catch {} };
+  toggle($('#a-speak'), on => { reading = on; if (on) readScreen(); else if (voice) speechSynthesis.cancel(); });
+  toggle($('#a-big'), on => document.documentElement.classList.toggle('big', on));
+  toggle($('#a-hc'), on => document.documentElement.classList.toggle('hc', on));
+  if (!voice) $('#a-speak').hidden = true;
+  for (const id of ['a-big', 'a-hc']) { try { if (localStorage.getItem('fsi.' + id)) $('#' + id).click(); } catch {} }
   function options() {
     const browsers = [...document.querySelectorAll('#browsers input:checked')].map(i => i.value);
     return { mode, hub: mode === 'join' ? $('#hub').value.trim() : '', code: mode === 'join' ? $('#code').value.replace(/\D/g, '') : '', name: $('#name').value.trim(),
