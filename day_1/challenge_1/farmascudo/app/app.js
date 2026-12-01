@@ -338,7 +338,7 @@
 
   REGION.layers = () => {
     const L = [
-      ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : mobile() ? 'Non disponibile sul telefono: usa "Condividi → FarmaScudo"' : 'Estensione non installata', st.ext ? 'ok' : mobile() ? 'na' : 'todo'],
+      ['puzzle', 'Protezione del browser', st.ext ? `Estensione attiva (v${esc(st.ext)}): blocca siti, inserzioni, messaggi e video` : mobile() ? 'Non disponibile sul telefono: usa "Condividi → FarmaScudo"' : 'Estensione non rilevata in questo browser. Se l\'hai appena installata, ricarica questa pagina (F5).', st.ext ? 'ok' : mobile() ? 'na' : 'todo'],
       ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.systemBlock ? 'blocco di sistema per tutti i browser e le app' : 'notifiche e cartella screenshot'} · modalità ${esc(st.agent.mode)}` : mobile() ? 'Non disponibile sul telefono' : 'Non installato', st.agent ? 'ok' : mobile() ? 'na' : 'todo'],
       ['link', 'Centro di controllo', st.dev && st.hub.ok ? `${MODES[G()?.mode || 'personal']?.label || ''} · ${plural(st.devices.length || 1, 'dispositivo', 'dispositivi')}` : st.dev ? 'Non raggiungibile in questo momento' : 'Non collegato', st.dev && st.hub.ok ? 'ok' : st.dev ? 'todo' : 'na'],
     ];

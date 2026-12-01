@@ -50,6 +50,10 @@ chrome.runtime.onInstalled.addListener(async () => {
     chrome.contextMenus.create({ id: 'fs-page', title: 'Controlla questa pagina con FarmaScudo', contexts: ['page'] });
   });
   await syncAgent();
+  // Le pagine già aperte non hanno l'estensione: ricarica le schede dell'app FarmaScudo così la rilevano subito
+  for (const t of await chrome.tabs.query({})) {
+    if (t.id && /\/app\/?(#.*|\?.*)?$/.test(t.url || '') && /FarmaScudo/.test(t.title || '')) chrome.tabs.reload(t.id).catch(() => {});
+  }
 });
 chrome.runtime.onStartup.addListener(syncAgent);
 syncAgent();
