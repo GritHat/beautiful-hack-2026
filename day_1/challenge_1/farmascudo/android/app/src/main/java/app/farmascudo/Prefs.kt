@@ -18,6 +18,10 @@ class Prefs(ctx: Context) {
     var protect: Boolean
         get() = p.getBoolean("protect", false)
         set(v) = p.edit().putBoolean("protect", v).apply()
+    /** Pagina di blocco sopra il browser (serve il permesso "Mostra sopra altre app"). */
+    var blockScreen: Boolean
+        get() = p.getBoolean("blockScreen", true)
+        set(v) = p.edit().putBoolean("blockScreen", v).apply()
     var rules: String
         get() = p.getString("rules", "") ?: ""
         set(v) = p.edit().putString("rules", v).apply()

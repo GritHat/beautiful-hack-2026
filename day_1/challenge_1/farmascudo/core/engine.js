@@ -279,6 +279,12 @@
         while ((m = re.exec(lowT))) { any = true; if (!LEAFLET.test(lowT.slice(Math.max(0, m.index - 160), m.index))) return false; } return any; };
       drugs = drugs.filter(d => !(d.rx && onlyLeaflet(d)));
     }
+    // Prodotti con ricetta per il dosaggio (es. ibuprofene 600 mg): contano come farmaci con ricetta
+    if (inspection) for (const p of inspection.products) if (p.kind === 'drug' && p.type === 'rx') {
+      const k = String(p.active || '').toLowerCase().split(/\s/)[0];
+      const d = drugs.find(x => x.name === k || x.name === String(p.name).toLowerCase().split(' ')[0] || String(x.pa || '').toLowerCase().startsWith(k));
+      if (d) d.rx = true; else drugs.push({ name: String(p.name).toLowerCase(), category: 'Medicinale con ricetta', rx: true, authorized: true, pa: p.active, source: 'AIFA' });
+    }
     const rxDrugs = drugs.filter(d => d.rx);
     const unauthorized = drugs.filter(d => d.authorized === false);
     const isPharmaContext = drugs.length > 0 || (inspection && (inspection.products.length > 0 || inspection.issues.length > 0 || inspection.exclude.length > 0)) || /farmac|medicin|compress|pastigl|capsul|ricetta|integrator|tisan|dimagr|anabolizz|steroid/i.test(text);
@@ -335,7 +341,9 @@
     // Una farmacia autorizzata può elencare farmaci con ricetta (prenotazione, ritiro in farmacia): non è vendita illegale.
     // "Solo con ricetta", "prenota e ritira in farmacia": il sito rispetta la legge, non vende il farmaco online
     const rxHandledLegally = RX_OK.test(text) && !signals.some(s => s.id === 'no_prescription');
-    if (saleIntent && rxDrugs.length && !verifiedSeller && !rxHandledLegally) add('rx_online', registeredSeller ? 10 : 30, 'Farmaco con obbligo di ricetta venduto online',
+    // Un farmaco con ricetta con il pulsante del carrello è vendita illegale, chiunque sia il venditore
+    const cartCue = /add\s+to\s+cart|aggiungi\s+al\s+carrello|\bcheckout\b|\bcarrello\b|acquista\s+ora|buy\s+now/i.test(text);
+    if (saleIntent && rxDrugs.length && !verifiedSeller && !rxHandledLegally) add('rx_online', registeredSeller ? 10 : cartCue ? 60 : 30, 'Farmaco con obbligo di ricetta venduto online',
       `${rxDrugs.map(d => cap(d.name)).join(', ')}: in Italia online si possono vendere solo farmaci senza prescrizione (SOP/OTC).`, 'dlgs');
     if (saleIntent && unauthorized.length) add('unauthorized', 30, 'Farmaco non autorizzato in Italia',
       `${unauthorized.map(d => cap(d.name)).join(', ')} non compare nella banca dati AIFA dei medicinali autorizzati.`, 'aifa');

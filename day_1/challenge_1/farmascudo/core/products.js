@@ -191,6 +191,8 @@
     return null;
   }
 
+  // Principi attivi da banco solo a basso dosaggio: da questi mg in su serve la ricetta medica
+  const RX_DOSE = { ibuprofene: 600, naprossene: 500, diclofenac: 50, ketoprofene: 100, dexketoprofene: 50 };
   function card(active, brand, info = {}) {
     const m = MONO[active];
     const rec = m ? null : aifaRecord(active);
@@ -229,12 +231,16 @@
     for (const [brand, b] of Object.entries(BRANDS)) {
       if (exclude.includes(brand) || exclude.includes(b.active)) continue;
       if (!new RegExp('\\b' + brand + '\\b', 'i').test(low)) continue;
-      if (seen.has(b.active)) continue;
-      seen.add(b.active);
+      const dose = mgNear(low, brand);
+      // Stesso principio attivo in prodotti diversi (es. 400 mg da banco e 600 mg con ricetta): schede separate
+      const key = b.active + ':' + (dose ?? '');
+      if (seen.has(key) || (dose == null && [...seen].some(s => s.startsWith(b.active + ':')))) continue;
+      seen.add(key); seen.add(b.active);
       const c = card(b.active, brand, { unauthorized: b.unauthorized });
       c.brandInfo = b;
-      const dose = mgNear(low, brand);
-      if (b.active === 'ibuprofene' && dose === 600) { c.type = 'rx'; c.typeLabel = TYPES.rx.label; }
+      if (dose != null) c.dose = dose;
+      // Dosaggi che richiedono la ricetta anche se il principio attivo esiste da banco
+      if (dose != null && RX_DOSE[b.active] && dose >= RX_DOSE[b.active]) { c.type = 'rx'; c.typeLabel = TYPES.rx.label; c.name += ' ' + String(dose).replace('.', ',') + ' mg'; }
       if (dose != null && b.mg && !b.mg.some(x => Math.abs(x - dose) < 1e-6)) {
         c.doseIssue = dose;
         issue('dose_mismatch', 20, 'Dosaggio che non esiste', `${c.name} ${String(dose).replace('.', ',')} mg non corrisponde a nessuna confezione autorizzata (dosaggi esistenti: ${b.mg.map(x => String(x).replace('.', ',')).join(', ')} mg).`, 'aifa');
@@ -242,14 +248,15 @@
       if (b.forms === 'inj' && near(low, brand, /compress|pillol|capsul|gocce|bustin|caramell/, 40)) issue('form_mismatch', 20, 'Forma farmaceutica falsa', `${c.name} esiste solo come penna per iniezione: compresse, gocce o capsule con questo nome sono false.`, 'aifa');
       if (near(low, brand, /oral\s*jelly|gel\s+orale|gomm(os|in)|caramell|chewing/, 60) && ['sildenafil', 'tadalafil'].includes(b.active)) issue('form_mismatch', 20, 'Forma farmaceutica non autorizzata', `In Italia non esistono ${b.active === 'sildenafil' ? 'sildenafil' : 'tadalafil'} in gel orale, gomme o caramelle.`, 'aifa');
       for (const [re, msg] of b.offLabel || []) if (near(low, brand, re, 150)) issue('off_label', 20, 'Uso non approvato', msg, 'aifa');
-      if (c.type === 'rx' && near(low, brand, DECL_OTC, 120)) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
+      if (c.type === 'rx' && near(low, brand, DECL_OTC, 120) && !/(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)/.test(low)) issue('status_mismatch', 15, 'Presentato come farmaco da banco, ma richiede la ricetta', `${c.name} è un farmaco con obbligo di prescrizione medica.`, 'dlgs219');
       products.push(c);
     }
     // Altri farmaci riconosciuti dal motore tramite la banca dati AIFA
     for (const d of drugs) {
       const act = norm(d.pa || '').split(/[\s,]+/)[0];
       if (exclude.some(x => d.name.includes(x) || act.startsWith(x))) continue;
-      if (!act || [...seen].some(s => act.startsWith(s.split(' ')[0]))) continue;
+      if (!act || [...seen].some(s => act.startsWith(s.split(/[ :]/)[0]))) continue;
+      if (products.some(p => norm(p.name).split(' ')[0] === norm(d.name).split(' ')[0])) continue; // stesso prodotto già in elenco (marchio)
       if (/^A1[12]/.test(d.atc || '') && DECL_SUPP.test(descr)) continue; // vitamine e minerali venduti anche come integratori
       seen.add(act);
       products.push(card(act in MONO ? act : norm(d.pa), d.aifaName || d.name, { atc: d.atc }));

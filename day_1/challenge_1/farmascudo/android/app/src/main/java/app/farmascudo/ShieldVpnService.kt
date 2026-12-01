@@ -164,7 +164,7 @@ class ShieldVpnService : VpnService() {
         // Siti già in lista: avvisa comunque il centro, così chi amministra vede il blocco
         if (ask) hubPool.execute { Hub.call(prefs.deviceHub(), "/api/site-check", prefs.token(), JSONObject().put("host", host).toString(), 6000) }
         val why = reasons?.optString(0)?.takeIf { it.isNotBlank() } ?: "Vende farmaci in modo illegale o prodotti non conformi"
-        Notifier.blocked(this, host, why)
+        Notifier.blocked(this, host, why, reasons)
     }
 
     private fun loadRules(json: String) {
@@ -219,8 +219,19 @@ object Notifier {
         Intent(ctx, MainActivity::class.java).putExtra("route", route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    fun blocked(ctx: Context, host: String, why: String) = show(ctx, CH_BLOCK, "🛡️ Bloccato: $host",
-        "$why. Potrebbe vendere farmaci falsi o pericolosi. Tocca per sapere perché.", "activity", host.hashCode())
+    /** Pagina di blocco dell'app (come quella dell'estensione): sopra il browser se c'è il permesso, altrimenti dalla notifica. */
+    fun blocked(ctx: Context, host: String, why: String, reasons: org.json.JSONArray? = null) {
+        val list = reasons?.takeIf { it.length() > 0 } ?: org.json.JSONArray().put(why)
+        val page = Intent(ctx, MainActivity::class.java).putExtra("blockedHost", host).putExtra("blockedReasons", list.toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        channels(ctx)
+        val n = Notification.Builder(ctx, CH_BLOCK).setSmallIcon(R.drawable.ic_notify).setContentTitle("🛡️ Bloccato: $host")
+            .setContentText("$why. Tocca per sapere perché.").setStyle(Notification.BigTextStyle().bigText("$why. Potrebbe vendere farmaci falsi o pericolosi. Tocca per sapere perché."))
+            .setColor(0xFF0E5D57.toInt()).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(ctx, host.hashCode(), page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(host.hashCode(), n) }
+        if (android.provider.Settings.canDrawOverlays(ctx) && Prefs(ctx).blockScreen) runCatching { ctx.startActivity(page) }
+    }
 
     fun show(ctx: Context, channel: String, title: String, body: String, route: String, id: Int = (System.currentTimeMillis() % 100000).toInt()) {
         channels(ctx)

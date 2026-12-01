@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private var pendingShare: JSONObject? = null
     private var pendingRoute: String? = null
+    private var pendingBlock: JSONObject? = null
     private var shared: Pair<File, String>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -95,13 +96,20 @@ class MainActivity : ComponentActivity() {
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCb?.onReceiveValue(null); fileCb = cb
-                val i = params.createIntent().apply {
-                    // screenshot, foto e video insieme quando la pagina li accetta tutti
-                    if (params.acceptTypes.size > 1 || params.acceptTypes.any { it.contains(',') }) {
-                        type = "*/*"; putExtra(Intent.EXTRA_MIME_TYPES, params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray())
-                    }
+                val mimes = params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+                val images = mimes.isEmpty() || mimes.any { it.startsWith("image") }
+                val videos = mimes.isEmpty() || mimes.any { it.startsWith("video") }
+                // Selettore ufficiale di foto e video (Android 13+, anche Samsung); prima: "apri file" con i tipi accettati
+                val pick = if (Build.VERSION.SDK_INT >= 33 && (images || videos) && mimes.all { it.startsWith("image") || it.startsWith("video") })
+                    Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply { if (images && !videos) type = "image/*" else if (videos && !images) type = "video/*" }
+                else Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
+                    type = if (mimes.size == 1) mimes[0] else "*/*"
+                    if (mimes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
                 }
-                return runCatching { pickFile.launch(i) }.isSuccess.also { if (!it) { fileCb = null } }
+                val ok = runCatching { pickFile.launch(pick) }.isSuccess ||
+                    runCatching { pickFile.launch(Intent.createChooser(params.createIntent(), "Scegli un file")) }.isSuccess
+                if (!ok) fileCb = null
+                return ok
             }
         }
         web.addJavascriptInterface(Bridge(), "FSAndroid")
@@ -164,6 +172,11 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: Intent?): Boolean {
         if (i == null) return false
         if (i.action == Intent.ACTION_VIEW && i.data?.scheme == "farmascudo") { handlePair(i.data!!); return true }
+        i.getStringExtra("blockedHost")?.takeIf { it.matches(Regex("[a-z0-9.-]{1,253}")) }?.let { h ->
+            pendingBlock = JSONObject().put("host", h).put("reasons", runCatching { org.json.JSONArray(i.getStringExtra("blockedReasons") ?: "[]") }.getOrDefault(org.json.JSONArray()))
+            if (::web.isInitialized && web.url != null) flushPending() else load()
+            return true
+        }
         i.getStringExtra("route")?.takeIf { it.matches(Regex("[a-z]{1,20}")) }?.let { r -> pendingRoute = r; if (::web.isInitialized && web.url != null) flushPending() else load(route = r); return true }
         if (i.action == Intent.ACTION_SEND) {
             val stream = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -194,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     private fun flushPending() {
         pendingShare?.let { s -> pendingShare = null; js("(function w(n){ if (window.FSNativeReceive) FSNativeReceive($s); else if (n < 40) setTimeout(function(){ w(n+1) }, 250); })(0)") }
+        pendingBlock?.let { b -> pendingBlock = null; js("(function w(n){ if (window.FSNative && FSNative.onBlocked) FSNative.onBlocked($b); else if (n < 40) setTimeout(function(){ w(n+1) }, 250); })(0)") }
         pendingRoute?.let { r -> pendingRoute = null; js("FSNative.onRoute && FSNative.onRoute(${JSONObject.quote(r)})") }
     }
 
@@ -220,6 +234,14 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun forget() { prefs.hub = ""; prefs.device = ""; runOnUiThread { web.loadUrl("$OFFLINE#scan") } }
         @JavascriptInterface fun setDevice(json: String) { prefs.device = json }
         @JavascriptInterface fun rulesChanged() { ShieldVpnService.rulesChanged() }
+        @JavascriptInterface fun overlayState() = if (Settings.canDrawOverlays(this@MainActivity)) (if (prefs.blockScreen) "on" else "off") else "denied"
+        @JavascriptInterface fun requestOverlay() = runOnUiThread {
+            prefs.blockScreen = true
+            if (!Settings.canDrawOverlays(this@MainActivity)) runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        }
+        @JavascriptInterface fun setBlockScreen(on: Boolean) { prefs.blockScreen = on }
+        /** "Torna indietro" dalla pagina di blocco: torna al browser (che mostra la pagina non raggiungibile). */
+        @JavascriptInterface fun leaveBlock() = runOnUiThread { moveTaskToBack(true) }
 
         @JavascriptInterface fun protection() = if (ShieldVpnService.running) "on" else "off"
         @JavascriptInterface fun protect() = runOnUiThread {

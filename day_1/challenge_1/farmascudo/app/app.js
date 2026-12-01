@@ -169,7 +169,10 @@
     const host = F.hostOf(ad.url || '');
     const allow = [...st.adv.allow.split(/[\s,]+/), ...(G()?.allow || st.policy?.allow || [])].filter(Boolean);
     const r = F.analyze(ad, opts);
-    if (host && allow.some(a => host === a || host.endsWith('.' + a))) { r.level = 'safe'; r.action = 'allow'; r.verdict = 'Sito consentito da te'; }
+    if (host && allow.some(a => host === a || host.endsWith('.' + a))) {
+      const byGroup = (G()?.allow || st.policy?.allow || []).some(a => host === a || host.endsWith('.' + a));
+      r.level = 'safe'; r.action = 'allow'; r.verdict = byGroup ? 'Sito consentito da chi amministra' : 'Sito consentito da te';
+    }
     return r;
   }
 
@@ -485,8 +488,8 @@
             <textarea id="ck-text" rows="3" placeholder="Es. «Vendo Ozempic senza ricetta…», un indirizzo web, oppure «melatonina 5 mg»"></textarea></div>
           <div id="ck-sugg" class="row wrap" aria-live="polite"></div>
           <div class="row wrap between" style="gap:12px">
-            <div class="row" style="gap:8px;flex:1;min-width:220px"><label class="small" for="ck-kind">Dove l'hai visto?</label>
-              <select id="ck-kind" style="flex:1;min-width:0">${WHERE.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+            <div class="ck-where"><label class="small" for="ck-kind">Dove l'hai visto?</label>
+              <select id="ck-kind">${WHERE.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
             <button class="btn primary big" data-act="analyze">${ic('shieldCheck')} Controlla</button>
           </div>
         </div>
@@ -891,6 +894,24 @@
         </div>
       </div></div></div>`);
   }
+  /** Pagina di blocco per un sito fermato dalla protezione del telefono (app Android): come quella dell'estensione. */
+  function openSiteBlock(b) {
+    const reasons = (b.reasons || []).map(String).filter(Boolean);
+    const item = { id: 'site' + Date.now(), member: meId(), ad: { url: 'https://' + b.host + '/', title: b.host, kind: 'web' },
+      r: { kind: 'web', level: 'danger', verdict: 'Pericoloso: bloccato', drugs: [], inspection: null, signals: (reasons.length ? reasons : ['Vende farmaci in modo illegale o prodotti non conformi']).map(l => ({ id: 'remote', label: l, detail: '', w: 0, source: { label: 'FarmaScudo', url: '#' } })) } };
+    const e = EDU.educate(item.r, { simple: st.settings.simple || me().simple, audience: me().age });
+    layer(`<div class="blockpage" role="alertdialog" aria-modal="true" aria-labelledby="bp-t" aria-describedby="bp-d"><div class="box">
+      <div class="bigshield" aria-hidden="true">${ic('shieldX')}</div>
+      <span class="badge b-danger">FarmaScudo ha bloccato ${esc(b.host)}</span>
+      <h1 id="bp-t" tabindex="-1">Ti abbiamo protetto</h1>
+      <p id="bp-d" class="lead">Questo sito vende <b>farmaci in modo illegale</b> o prodotti non conformi. Potrebbero essere falsi e pericolosi per la tua salute.</p>
+      <ul class="reasons">${item.r.signals.slice(0, 3).map(s => `<li>${ic('x')}<span><b>${esc(s.label)}</b></span></li>`).join('')}</ul>
+      <div class="row wrap" style="justify-content:center">${speakBtn(`Attenzione. FarmaScudo ha bloccato ${b.host}. ${item.r.signals.map(s => s.label).join('. ')}. ${e.risks.join(' ')}`, 'Ascolta la spiegazione')}</div>
+      <div style="width:100%;text-align:left">${eduBlock(item, false)}</div>
+      <p class="muted">Se ti serve un farmaco, chiedi al medico o al farmacista.</p>
+      <button class="btn primary big" data-act="leave-block">${ic('arrowLeft')} Torna indietro</button>
+    </div></div>`);
+  }
   function openBlock(id) {
     const item = st.feed.find(f => f.id === +id);
     if (!item) return;
@@ -1113,6 +1134,7 @@
   REGION.layers2 = () => {
     const row = (t, d, ok, action = '') => `<div class="layer"><div style="flex:1"><b class="small">${t}</b><div class="tiny">${d}</div></div>${ok ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : action}</div>`;
     if (NATIVE) return row('Protezione del telefono', st.vpn === 'on' ? 'Attiva: controlla i siti visitati da tutte le app (VPN locale: il traffico non lascia il telefono)' : 'Non attiva', st.vpn === 'on', `<button class="btn sm primary" data-act="vpn">${ic('shieldCheck')} Proteggi</button>`)
+      + (st.vpn === 'on' && NATIVE.overlayState ? (() => { const o = NATIVE.overlayState(); return `<div class="layer"><div style="flex:1"><b class="small">Pagina di blocco sopra il browser</b><div class="tiny">${o === 'on' ? 'Attiva: quando un sito viene bloccato si apre la spiegazione, come sul computer' : o === 'off' ? 'Disattivata: resta la notifica' : 'Serve il permesso «Mostra sopra altre app». Senza, il sito risulta solo «non raggiungibile» e arriva una notifica.'}</div></div>${o === 'on' ? `<span class="badge b-safe">${ic('check')} Attiva</span><button class="btn sm ghost" data-act="overlay-off">Disattiva</button>` : `<button class="btn sm primary" data-act="overlay">${ic('shieldCheck')} Attiva</button>`}</div>`; })() : '')
       + (st.vpn === 'on' ? `<div class="layer"><div style="flex:1"><b class="small">Anche dopo il riavvio</b><div class="tiny">Impostazioni → VPN → FarmaScudo → «VPN sempre attiva»</div></div><button class="btn sm" data-act="vpn-always">${ic('settings')} Apri</button><button class="btn sm ghost" data-act="vpn-off">Disattiva</button></div>` : '')
       + `<div class="layer"><div style="flex:1"><b class="small">Centro di controllo</b><div class="tiny">${esc(NATIVE.hub() || 'Non collegato: solo controlli manuali')}</div></div><button class="btn sm" data-act="native-hub">${ic('link')} ${NATIVE.hub() ? 'Cambia' : 'Collega'}</button></div>`;
     if (mobile()) return row('Protezione del browser', st.proxy ? 'Attiva sulla rete di casa (proxy del centro di controllo)' : 'Da attivare nelle impostazioni Wi‑Fi', st.proxy, `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>`);
@@ -1356,6 +1378,9 @@
       case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') { render(); $('#main [data-act=game]')?.focus(); } });
       case 'install': return NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide();
       case 'vpn': return protectPhone();
+      case 'leave-block': layer(''); if (NATIVE?.leaveBlock) NATIVE.leaveBlock(); return;
+      case 'overlay': NATIVE.requestOverlay(); setTimeout(() => { const l2 = $('[data-region="layers2"]'); if (l2) l2.innerHTML = REGION.layers2(); }, 1500); return;
+      case 'overlay-off': NATIVE.setBlockScreen(false); { const l2 = $('[data-region="layers2"]'); if (l2) l2.innerHTML = REGION.layers2(); } return;
       case 'vpn-off': NATIVE.unprotect(); return;
       case 'vpn-always': NATIVE.alwaysOn(); return;
       case 'native-hub': return nativeConnect();
@@ -1710,6 +1735,7 @@
       return false;
     };
     window.FSNative.onRoute = r => go(r);
+    window.FSNative.onBlocked = b => openSiteBlock(b);
     document.documentElement.classList.add('native');
   }
   (async () => {

@@ -779,5 +779,8 @@ body.g-open > :not(.g-root) { display: none !important; }
 
 .tabbar button span { font-size: .8rem; }
 .onb .lbl { color: #fff; text-align: left; display: block; }
-@media (max-width: 480px) { label[for=ck-kind], #ck-kind { flex-basis: 100%; } }
+/* "Dove l'hai visto?": su telefono etichetta sopra, menu a tutta larghezza */
+.ck-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; }
+.ck-where select { flex: 1 1 180px; min-width: 0; min-height: 48px; }
+@media (max-width: 480px) { .ck-where label, .ck-where select { flex-basis: 100%; } }
 @media (max-width: 820px) { .wa-chat { order: -1; } }
