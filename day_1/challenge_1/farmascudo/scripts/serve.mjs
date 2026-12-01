@@ -17,6 +17,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import * as PACK from './pack.mjs';
 import { startProxy, pacFile, analyzeSite, fetchPage } from './proxy.mjs';
+import { speakText, stopSpeaking } from './speak.mjs';
 import { createWhatsApp, waConfigured, ocrAvailable, ffmpegAvailable, WA } from './whatsapp.mjs';
 import { startTelegram, tgConfigured, TG } from './telegram.mjs';
 
@@ -285,6 +286,13 @@ async function api(req, res, url) {
     if (inst) return installer(req, res, url, inst[1]);
     const pol = path.match(/^\/api\/policies\/(linux\.json|windows\.reg|mac\.mobileconfig)$/);
     if (pol) return policy(req, res, url, pol[1]);
+    // Lettura ad alta voce con la voce del sistema: solo per l'app aperta su questo stesso computer
+    if ((path === '/api/speak' || path === '/api/speak/stop') && req.method === 'POST') {
+      if (!/^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress || '')) return json(res, 403, { error: 'solo da questo computer' });
+      if (path === '/api/speak/stop') { stopSpeaking(); return json(res, 200, { ok: true }); }
+      const b = await body(req);
+      return json(res, 200, { ok: await speakText(b.text, { rate: +b.rate || 1 }) });
+    }
     if (path === '/api/analyze' && req.method === 'POST') { const b = await body(req); return json(res, 200, REPORT.build(b, b.policy ? { policy: b.policy } : {})); }
     if (path === '/api/blocklist') return json(res, 200, { domains: F.blocklist, learned: state.learned });
 

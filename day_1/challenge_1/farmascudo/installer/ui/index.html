@@ -169,15 +169,24 @@
   // Lettura ad alta voce: legge la schermata corrente e, se attiva, ogni nuova schermata
   let reading = false;
   const voice = 'speechSynthesis' in window;
+  // Voce del browser se disponibile, altrimenti la voce del sistema tramite l'installatore
+  let voices = voice ? speechSynthesis.getVoices() : [];
+  if (voice) speechSynthesis.addEventListener('voiceschanged', () => { voices = speechSynthesis.getVoices(); });
+  function say(text) {
+    if (voices.length) {
+      speechSynthesis.cancel();
+      const it = voices.find(v => /^it/i.test(v.lang));
+      (text.match(/[^.!?;\n]+[.!?;\n]*/g) || [text]).forEach(p => { const u = new SpeechSynthesisUtterance(p.trim()); u.lang = 'it-IT'; u.rate = .95; if (it) u.voice = it; speechSynthesis.speak(u); });
+    } else api('/api/speak', { text }).catch(() => {});
+  }
+  function hush() { if (voice) speechSynthesis.cancel(); api('/api/speak', { stop: true }).catch(() => {}); }
   function readScreen() {
-    if (!voice || !reading) return;
+    if (!reading) return;
     const sec = [...document.querySelectorAll('main > section')].find(s => !s.hidden);
     if (!sec) return;
     const parts = [...sec.querySelectorAll('h1, p, li, legend, label.opt b, label.opt small, .notice b')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim());
     const btns = [...sec.querySelectorAll('button.primary')].filter(e => e.offsetParent !== null).map(e => 'Pulsante: ' + e.textContent.trim());
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance([...parts, ...btns].join('. ')); u.lang = 'it-IT'; u.rate = .95;
-    speechSynthesis.speak(u);
+    say([...parts, ...btns].join('. '));
   }
   function show(id) {
     for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 's-' + id;
@@ -185,7 +194,7 @@
     setTimeout(readScreen, 150);
   }
   const toggle = (btn, fn) => btn.onclick = () => { const on = btn.getAttribute('aria-pressed') !== 'true'; btn.setAttribute('aria-pressed', on); fn(on); try { localStorage.setItem('fsi.' + btn.id, on ? '1' : ''); } catch {} };
-  toggle($('#a-speak'), on => { reading = on; if (on) readScreen(); else if (voice) speechSynthesis.cancel(); });
+  toggle($('#a-speak'), on => { reading = on; if (on) setTimeout(readScreen, voices.length || !voice ? 0 : 600); else hush(); });
   toggle($('#a-big'), on => document.documentElement.classList.toggle('big', on));
   toggle($('#a-hc'), on => document.documentElement.classList.toggle('hc', on));
   if (!voice) $('#a-speak').hidden = true;

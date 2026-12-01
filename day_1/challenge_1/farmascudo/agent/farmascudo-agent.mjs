@@ -23,6 +23,7 @@ import { join, extname, basename } from 'node:path';
 import { homedir, platform, hostname } from 'node:os';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { speakText, stopSpeaking } from '../scripts/speak.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -215,6 +216,11 @@ function api() {
         await saveConf();
         return json(ok ? 200 : 400, { ok: !!ok, mode: conf.token ? 'gestita' : 'autonoma' });
       } catch { return json(400, { error: 'richiesta non valida' }); }
+    }
+    if ((u.pathname === '/speak' || u.pathname === '/speak/stop') && req.method === 'POST') {
+      if (u.pathname === '/speak/stop') { stopSpeaking(); return json(200, { ok: true }); }
+      let b = ''; for await (const c of req) { b += c; if (b.length > 20000) break; }
+      try { const j = JSON.parse(b); return json(200, { ok: await speakText(j.text, { rate: +j.rate || 1 }) }); } catch { return json(400, { error: 'richiesta non valida' }); }
     }
     if ((u.pathname === '/analyze' || u.pathname === '/report') && req.method === 'POST') {
       if (!/application\/json/.test(req.headers['content-type'] || '')) return json(415, { error: 'serve JSON' });

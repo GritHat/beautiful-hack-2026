@@ -188,6 +188,19 @@ func main() {
 			h(w, r)
 		})
 	}
+	api("/api/speak", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Text string `json:"text"`
+			Stop bool   `json:"stop"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&b)
+		if b.Stop {
+			stopSpeaking()
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": speakText(b.Text)})
+	})
 	api("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		st := map[string]any{"os": runtime.GOOS, "arch": runtime.GOARCH, "version": version, "config": cfg,
 			"browsers": detectBrowsers(), "installed": isInstalled(), "dest": destDir(), "admin": isAdmin()}

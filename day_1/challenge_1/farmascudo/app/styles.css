@@ -764,3 +764,6 @@ body.g-open > :not(.g-root) { display: none !important; }
 .onb .box { min-width: 0; justify-self: center; overflow-wrap: anywhere; }
 .onb .box > .row { justify-content: center; }
 @media (max-width: 480px) { .onb h1 { font-size: 1.9rem; } .onb { padding: 16px; } }
+
+.btn.speaking { background: var(--brand); color: #fff; border-color: var(--brand); }
+.toast.info .ti { background: var(--info-soft); color: var(--info); }

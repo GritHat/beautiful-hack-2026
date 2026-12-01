@@ -80,7 +80,7 @@
 
   let st, root;
   const speakOn = () => 'speechSynthesis' in window;
-  function speak(t) { if (!speakOn()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'it-IT'; u.rate = .92; speechSynthesis.speak(u); }
+  function speak(t) { if (window.FSSpeak) return window.FSSpeak.speak(t); if (!speakOn()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'it-IT'; u.rate = .92; speechSynthesis.speak(u); }
   const textOf = html => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent.replace(/\s+/g, ' ').trim(); };
 
   function newGame(roundIndex) {
@@ -180,7 +180,7 @@
     const a = b.dataset.g;
     if (a === 'safe' || a === 'trap') return choose(a);
     if (a === 'next') return next();
-    if (a === 'reset') { if (speakOn()) speechSynthesis.cancel(); return newGame(st.round); }
+    if (a === 'reset') { window.FSSpeak ? FSSpeak.stop() : speakOn() && speechSynthesis.cancel(); return newGame(st.round); }
     if (a === 'again') return newGame(st.round + 1);
     if (a === 'print') return window.print();
     if (a === 'share') return share();
@@ -208,7 +208,7 @@
     newGame(store.get('rounds', 0) % ROUNDS.length);
   }
   function close() {
-    if (speakOn()) speechSynthesis.cancel();
+    window.FSSpeak ? FSSpeak.stop() : speakOn() && speechSynthesis.cancel();
     document.removeEventListener('keydown', onKey);
     document.body.classList.remove('g-open');
     const cb = root?._onClose; root?.remove(); root = null;

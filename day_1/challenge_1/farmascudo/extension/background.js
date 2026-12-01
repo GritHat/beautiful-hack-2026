@@ -92,6 +92,12 @@ async function record(results, page) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // Lettura ad alta voce con la voce del sistema (tramite il servizio di sistema) quando il browser non ha voci
+  if (msg.type === 'speak') {
+    fetch(AGENT + (msg.stop ? '/speak/stop' : '/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: msg.text || '' }), signal: AbortSignal.timeout(4000) })
+      .then(r => r.json()).then(j => reply({ ok: !!j.ok })).catch(() => reply({ ok: false }));
+    return true;
+  }
   if (msg.type === 'analyze') {
     (async () => {
       const host = F.hostOf(msg.page.url);

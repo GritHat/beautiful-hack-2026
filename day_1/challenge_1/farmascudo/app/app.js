@@ -252,13 +252,78 @@
   }
 
   /* ---------------------------------------------------- lettura ad alta voce */
-  function speak(text) {
-    if (!('speechSynthesis' in window)) return announce('La lettura ad alta voce non è disponibile su questo dispositivo.');
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = st.settings.simple ? .92 : 1;
-    speechSynthesis.speak(u);
+  // 1) voce del browser (voce italiana, testo diviso in frasi: Chrome interrompe le letture lunghe);
+  // 2) se il browser non ha voci (Linux: Chrome/Chromium/Thorium senza --enable-speech-dispatcher)
+  //    legge la voce del sistema tramite il servizio di sistema o il centro di controllo su questo computer.
+  const hasTTS = 'speechSynthesis' in window;
+  function browserVoices(ms = 900) {
+    if (!hasTTS) return Promise.resolve([]);
+    const v = speechSynthesis.getVoices();
+    if (v.length) return Promise.resolve(v);
+    return new Promise(res => {
+      const t = setTimeout(() => res(speechSynthesis.getVoices()), ms);
+      speechSynthesis.addEventListener('voiceschanged', () => { clearTimeout(t); res(speechSynthesis.getVoices()); }, { once: true });
+    });
   }
-  const speakBtn = (text, label = 'Ascolta') => `<button class="btn sm" data-speak="${esc(text)}">${ic('volume')} ${label}</button>`;
+  const sentences = text => (String(text).match(/[^.!?;\n]+[.!?;\n]*/g) || [String(text)]).map(x => x.trim()).filter(Boolean)
+    .reduce((a, x) => { if (a.length && (a[a.length - 1] + ' ' + x).length < 200) a[a.length - 1] += ' ' + x; else a.push(x); return a; }, []);
+  async function systemVoice(text, stop = false) {
+    const targets = [...(st.agent ? [AGENT + '/speak'] : []), ...(/^(localhost|127\.)/.test(location.hostname) ? ['/api/speak'] : [])];
+    if (stop) { targets.forEach(u => fetch(u + '/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {})); return true; }
+    for (const u of targets) {
+      try {
+        const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, rate: st.settings.simple ? .92 : 1 }), signal: AbortSignal.timeout(4000) });
+        if ((await r.json()).ok) return true;
+      } catch { /* prova il successivo */ }
+    }
+    return false;
+  }
+  let speakMode = null, speakTimer = null;
+  function speakState(btn, on) {
+    if (!btn) return;
+    if (on) { btn.dataset.label = btn.dataset.label || btn.innerHTML; btn.innerHTML = `${ic('x')} Ferma`; btn.classList.add('speaking'); btn.setAttribute('aria-pressed', 'true'); }
+    else if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; btn.classList.remove('speaking'); btn.setAttribute('aria-pressed', 'false'); }
+  }
+  function stopSpeak() {
+    clearTimeout(speakTimer);
+    if (hasTTS) speechSynthesis.cancel();
+    if (speakMode === 'sys') systemVoice('', true);
+    speakMode = null;
+    $$('.speaking').forEach(b => speakState(b, false));
+  }
+  async function speak(text, btn = null) {
+    stopSpeak();
+    if (!String(text || '').trim()) return;
+    speakState(btn, true);
+    const voices = await browserVoices();
+    if (voices.length) {
+      const it = voices.find(v => /^it/i.test(v.lang) && v.localService) || voices.find(v => /^it/i.test(v.lang));
+      const parts = sentences(text);
+      speakMode = 'web';
+      parts.forEach((p, i) => {
+        const u = new SpeechSynthesisUtterance(p); u.lang = 'it-IT'; if (it) u.voice = it; u.rate = st.settings.simple ? .92 : 1;
+        if (i === parts.length - 1) u.onend = u.onerror = () => { speakMode = null; speakState(btn, false); };
+        speechSynthesis.speak(u);
+      });
+      speechSynthesis.resume();
+      return;
+    }
+    if (await systemVoice(text)) { speakMode = 'sys'; speakTimer = setTimeout(() => { speakMode = null; speakState(btn, false); }, 1500 + String(text).length * 75); return; }
+    speakState(btn, false);
+    notice(mobile() ? 'La lettura ad alta voce non è disponibile: attiva la sintesi vocale nelle impostazioni di accessibilità del telefono.'
+      : 'Il browser non ha voci per leggere. Installa la protezione (servizio di sistema) su questo computer, oppure avvia il browser con l\'opzione --enable-speech-dispatcher.');
+  }
+  /** Avviso visibile breve (non bloccante), letto anche dai lettori di schermo. */
+  function notice(msg) {
+    const el = document.createElement('div');
+    el.className = 'toast info'; el.setAttribute('role', 'alert');
+    el.innerHTML = `<span class="ti" aria-hidden="true">${ic('info')}</span><p class="small" style="flex:1">${esc(msg)}</p><button class="tx" aria-label="Chiudi avviso">${ic('x')}</button>`;
+    el.querySelector('.tx').onclick = () => el.remove();
+    $('#toasts').prepend(el);
+    setTimeout(() => el.remove(), 12000);
+  }
+  window.FSSpeak = { speak, stop: stopSpeak };
+  const speakBtn = (text, label = 'Ascolta') => `<button class="btn sm" data-speak="${esc(text)}" aria-pressed="false">${ic('volume')} ${label}</button>`;
   function announce(msg, urgent = false) { const el = $(urgent ? '#sr-alert' : '#sr-status'); el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 50); }
 
   /* ------------------------------------------------------------ navigazione */
@@ -1130,7 +1195,7 @@
     document.body.style.overflow = html ? 'hidden' : '';
     $('.shell').inert = !!html; $('#tabbar').inert = !!html;
     if (html) (($('#layer h1[tabindex]')) || $('#layer [autofocus]') || $('#layer input, #layer button, #layer a'))?.focus();
-    else { refresh(); lastFocus?.focus?.(); lastFocus = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+    else { refresh(); lastFocus?.focus?.(); lastFocus = null; stopSpeak(); }
   }
   let lastToast = 0;
   function toast(item) {
@@ -1201,7 +1266,7 @@
       $('.qres', box).innerHTML = `${d.ok === 'true' ? '✅ <b>Esatto!</b>' : '❌ <b>Non proprio.</b>'} ${esc(d.explain)}`;
       return;
     }
-    if (d.speak) return speak(d.speak);
+    if (d.speak) return t.classList.contains('speaking') ? stopSpeak() : speak(d.speak, t);
     if (d.copyEl) { try { await navigator.clipboard.writeText($('#' + d.copyEl).textContent); t.innerHTML = `${ic('check')} Copiato`; } catch { announce('Copia non riuscita'); } return; }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); t.innerHTML = `${ic('check')} Copiato`; announce('Copiato'); } catch { announce('Copia non riuscita: seleziona il testo a mano'); } return; }
     if (d.edit) return editMember(d.edit);

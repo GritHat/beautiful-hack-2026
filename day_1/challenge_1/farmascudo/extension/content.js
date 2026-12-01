@@ -173,11 +173,10 @@
     document.querySelectorAll('video, audio').forEach(v => v.pause());
     o.querySelector('#fs-h').focus();
     o.querySelector('#fs-back').onclick = () => (history.length > 1 ? history.back() : location.replace('about:blank'));
-    o.querySelector('#fs-listen').onclick = () => {
-      if (!('speechSynthesis' in window)) return;
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance([o.querySelector('h1').textContent, o.querySelector('.fs-lead').textContent, ...[...o.querySelectorAll('li')].map(l => l.textContent.replace('✕', ''))].join('. '));
-      u.lang = 'it-IT'; speechSynthesis.speak(u);
+    o.querySelector('#fs-listen').onclick = e => {
+      const btn = e.currentTarget;
+      fsSay([o.querySelector('h1').textContent, o.querySelector('.fs-lead').textContent, ...[...o.querySelectorAll('li')].map(l => l.textContent.replace('✕', ''))].join('. '),
+        () => { btn.textContent = 'Lettura non disponibile su questo computer'; });
     };
     o.querySelector('#fs-unlock')?.addEventListener('click', () => {
       o.querySelector('#fs-unlock-box').innerHTML = `<label class="fs-confirm"><input type="checkbox" id="fs-ok"> Ho letto i rischi e non comprerò farmaci da questo sito</label><button class="fs-btn" id="fs-show">Mostra la pagina</button>`;
@@ -229,3 +228,23 @@
     new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { if (inFrame) { if (frameScans++ < 3) { pageChecked = false; scanPage(); } } else scanCards(); }, 900); }).observe(document.body, { childList: true, subtree: true });
   });
 })();
+
+/* Lettura ad alta voce: voce del browser se disponibile, altrimenti voce del sistema (servizio di sistema). */
+function fsSay(text, onFail) {
+  const go = voices => {
+    if (voices.length) {
+      speechSynthesis.cancel();
+      const it = voices.find(v => /^it/i.test(v.lang));
+      (String(text).match(/[^.!?;\n]+[.!?;\n]*/g) || [text]).forEach(p => { const u = new SpeechSynthesisUtterance(p.trim()); u.lang = 'it-IT'; if (it) u.voice = it; speechSynthesis.speak(u); });
+      return;
+    }
+    chrome.runtime.sendMessage({ type: 'speak', text }, r => { if (!r || !r.ok) onFail && onFail(); });
+  };
+  if (!('speechSynthesis' in window)) return go([]);
+  const v = speechSynthesis.getVoices();
+  if (v.length) return go(v);
+  let done = false;
+  const fin = () => { if (!done) { done = true; go(speechSynthesis.getVoices()); } };
+  speechSynthesis.addEventListener('voiceschanged', fin, { once: true });
+  setTimeout(fin, 900);
+}
