@@ -76,11 +76,12 @@ async function handle(ad, origin) {
     else if (res.product && !res.product.consistent) notify('FarmaScudo: prodotto non conforme', res.product.issues[0]);
     else if (res.level === 'warning') notify('FarmaScudo: attenzione', `${res.reasons.slice(0, 2).join('. ')}. Chiedi al farmacista prima di comprare.`);
   }
-  // Un negozio online bloccato per contenuto entra subito nella lista nera di questo dispositivo
+  // Un negozio online bloccato per contenuto entra subito nella lista nera di questo dispositivo.
+  // Solo dall'analisi della pagina intera (estensione): mai da screenshot, foto o pezzi di pagina.
   const host = F.hostOf(ad.url || '');
-  if (res.level === 'danger' && ad.kind === 'web' && F.learnable(host) && host !== hubHost() && !conf.blocklist.includes(host)) { conf.blocklist.push(host); F.addToBlocklist([host]); syncHosts(); }
+  if (ad.page === true && !ad.partial && res.level === 'danger' && ad.kind === 'web' && F.learnable(host) && host !== hubHost() && !conf.blocklist.includes(host)) { conf.blocklist.push(host); F.addToBlocklist([host]); syncHosts(); }
   if (conf.hub && conf.token && res.pharma && (res.level !== 'safe' || (res.product && !res.product.consistent))) {
-    hub('/api/events', { ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: ad.kind, source: ad.source || origin },
+    hub('/api/events', { ad: { title: ad.title, text: ad.text, url: ad.url, channel: ad.channel, kind: ad.kind, source: ad.source || origin, page: ad.page === true && !ad.partial },
       result: { level: res.level, score: res.score, kind: res.kind, verdict: res.verdict, reasons: res.reasons, product: res.product ? `${res.product.actual}${res.product.consistent ? '' : ': ' + res.product.issues[0]}` : '' } }).catch(() => {});
   }
   return res;
@@ -112,7 +113,7 @@ async function syncHosts() {
   try {
     const cur = await readFile(HOSTS_FILE, 'utf8');
     const clean = cur.replace(new RegExp(`\\n?${MARK_A}[\\s\\S]*?${MARK_B}\\n?`), '\n').replace(/\n+$/, '\n');
-    const lines = [...new Set(F.blocklist)].flatMap(d => [`0.0.0.0 ${d}`, `0.0.0.0 www.${d}`]);
+    const lines = [...new Set(F.blocklist)].filter(d => !allowed(d)).flatMap(d => [`0.0.0.0 ${d}`, `0.0.0.0 www.${d}`]);
     const next = `${clean}${MARK_A}\n${lines.join('\n')}\n${MARK_B}\n`;
     if (next !== cur) await writeFile(HOSTS_FILE, next);
     if (hostsOk !== true) log(`Blocco di sistema attivo: ${F.blocklist.length} siti bloccati per tutti i browser e le app (${HOSTS_FILE})`);
@@ -150,8 +151,11 @@ async function heartbeat() {
   try {
     const r = await hub('/api/heartbeat', { stats: conf.stats });
     if (JSON.stringify(r.policy) !== JSON.stringify(conf.policy)) { conf.policy = r.policy; log('Regole aggiornate dal centro di controllo:', F.POLICIES[r.policy.policy]?.label || r.policy.policy); }
+    // Siti consentiti da chi amministra (anche quelli tolti dalla lista nera per errore): via dalla lista di questo computer
+    const rm = conf.blocklist.filter(allowed);
+    if (rm.length) { conf.blocklist = conf.blocklist.filter(h => !allowed(h)); F.removeFromBlocklist(rm); log(`Tolti dalla lista nera: ${rm.join(', ')}`); syncHosts(); }
     if (r.policy.block?.length) { const nb = r.policy.block.filter(d => !conf.blocklist.includes(d)); if (nb.length) { conf.blocklist.push(...nb); F.addToBlocklist(nb); syncHosts(); } }
-    const add = r.blocklist.filter(d => F.learnable(d) && !conf.blocklist.includes(d));
+    const add = r.blocklist.filter(d => F.learnable(d) && !allowed(d) && !conf.blocklist.includes(d));
     if (add.length) { conf.blocklist.push(...add); F.addToBlocklist(add); log(`Lista nera condivisa: +${add.length} siti`); syncHosts(); }
     await saveConf();
   } catch (e) {

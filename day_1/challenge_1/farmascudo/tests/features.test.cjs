@@ -213,3 +213,19 @@ test('screenshot dal browser del telefono: barra degli indirizzi = sito web, i p
   }
   assert.equal(F.inferContext('Seguimi @mario.rossi per lo sconto').channel, 'instagram');
 });
+
+test('motori di ricerca, social e marketplace: mai in lista nera e mai bloccati per intero', () => {
+  const t = 'Ibuprofene senza ricetta a 3,90 € – acquista online. Brufen 600 mg prezzo 5,20 €. Moment 200 mg offerta 4,50 €. Farmacia online, aggiungi al carrello';
+  F.addToBlocklist(['google.com']);
+  for (const u of ['https://www.google.com/search?q=acquisto+ibuprofene', 'https://www.google.it/search?q=x', 'https://www.bing.com/search?q=x', 'https://duckduckgo.com/?q=x', 'https://www.facebook.com/marketplace', 'https://www.amazon.it/s?k=ibuprofene', 'https://www.youtube.com/results?search_query=x']) {
+    const r = F.analyze({ text: t, url: u, kind: 'web', commerce: true, key: 'page' });
+    assert.notEqual(r.level, 'danger', u);
+    assert.ok(!r.signals.some(s => s.id === 'blocklist'), u);
+    assert.equal(F.learnable(F.hostOf(u)), false, u);
+    assert.ok(F.isPlatform(F.hostOf(u)), u);
+  }
+  F.removeFromBlocklist(['google.com']);
+  // un annuncio pericoloso dentro una piattaforma resta bloccato
+  assert.equal(F.analyze({ text: 'Sponsorizzato · Kamagra 100mg senza ricetta, spedizione discreta', url: 'https://kamagra-it.com', kind: 'sponsored' }).level, 'danger');
+  assert.equal(F.learnable('localhost'), false); assert.equal(F.isPlatform('localhost'), false);
+});

@@ -43,3 +43,8 @@ hub-data/
 
 # FarmaScudo: file generati da Chrome caricando l'estensione
 **/extension/_metadata/
+**/android/.gradle/
+**/android/build/
+**/android/app/build/
+**/android/local.properties
+**/android/app/src/main/assets/www/

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FarmaScudo – Farmaci sicuri online",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Blocca i siti e gli annunci che vendono farmaci in modo illegale o prodotti non conformi, verifica i prodotti e spiega i rischi. Blocca anche pubblicità e popup.",
   "icons": {
     "192": "icons/icon-192.png",

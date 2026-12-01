@@ -138,7 +138,9 @@
   const deviceName = () => ({ android: 'Telefono Android', iphone: 'iPhone / iPad', mac: 'Mac', windows: 'PC Windows', linux: 'Computer Linux' })[detectOS()];
 
   /* ------------------------------------------------------------------ stato */
-  const routeOf = () => (location.hash.slice(1).split('?')[0] || 'home');
+  /** App Android (guscio nativo): voce, notifiche, protezione VPN del telefono, condivisione. */
+  const NATIVE = window.FSAndroid || null;
+  const routeOf = () => (location.hash.slice(1).split('?')[0] || (NATIVE ? 'scan' : 'home'));
   const st = {
     route: routeOf(),
     dev: store.get('device', null),            // questo dispositivo collegato al centro: { id, token, member }
@@ -286,7 +288,8 @@
   }
   function stopSpeak() {
     clearTimeout(speakTimer);
-    if (hasTTS) speechSynthesis.cancel();
+    if (hasTTS && !NATIVE) speechSynthesis.cancel();
+    if (speakMode === 'native') NATIVE.stopSpeak();
     if (speakMode === 'sys') systemVoice('', true);
     speakMode = null;
     $$('.speaking').forEach(b => speakState(b, false));
@@ -295,6 +298,7 @@
     stopSpeak();
     if (!String(text || '').trim()) return;
     speakState(btn, true);
+    if (NATIVE) { speakMode = 'native'; NATIVE.speak(String(text), st.settings.simple ? .92 : 1); window.FSNative.onSpeakEnd = () => { speakMode = null; speakState(btn, false); }; return; }
     const voices = await browserVoices();
     if (voices.length) {
       const it = voices.find(v => /^it/i.test(v.lang) && v.localService) || voices.find(v => /^it/i.test(v.lang));
@@ -334,7 +338,7 @@
   const navLabel = l => l || (G()?.mode === 'family' ? 'Famiglia' : G()?.mode === 'org' ? 'Persone e dispositivi' : 'Dispositivi');
   const visibleNav = () => NAV.filter(([id]) => id !== 'group' || canWatch());
   const TABS = () => [['home', 'Scudo', 'shieldCheck'], ['scan', 'Controlla', 'scan'], ['activity', 'Attività', 'activity'], ...(canWatch() ? [['group', null, 'users']] : []), ['more', 'Altro', 'menu']];
-  const protectionOk = () => !!(st.ext || st.agent || st.proxy);
+  const protectionOk = () => !!(st.ext || st.agent || st.proxy || st.vpn === 'on');
 
   function renderNav() {
     const blocked = st.feed.filter(f => f.r.level === 'danger').length;
@@ -397,14 +401,15 @@
 
   REGION.layers = () => {
     const L = [
-      mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa, in tutti i browser e le app' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi' : 'Non disponibile: avvia il centro per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
+      NATIVE ? ['shield', 'Protezione del telefono', st.vpn === 'on' ? 'Attiva: blocca i siti pericolosi in tutte le app, anche fuori casa' : 'Da attivare con un tocco', st.vpn === 'on' ? 'ok' : 'todo']
+      : mobile() ? ['puzzle', 'Protezione del browser', st.proxy ? 'Attiva sulla rete di casa, in tutti i browser e le app' : st.hub.proxy ? 'Da attivare: un\'impostazione del Wi‑Fi' : 'Non disponibile: avvia il centro per la rete locale', st.proxy ? 'ok' : st.hub.proxy ? 'todo' : 'na']
         : ['puzzle', 'Estensione del browser', st.ext ? `Attiva · versione ${esc(st.ext)}` : 'Non rilevata in questo browser. Se l\'hai appena installata, ricarica la pagina.', st.ext ? 'ok' : 'todo'],
       mobile() ? ['send', 'Canale Telegram', st.wa?.linked ? 'Attivo: mandagli screenshot, foto e video' : st.hub.telegram || st.hub.whatsapp ? 'Da attivare con un tocco' : 'Prova l\'anteprima', st.wa?.linked ? 'ok' : st.hub.telegram || st.hub.whatsapp ? 'todo' : 'na']
         : ['terminal', 'Servizio di sistema', st.agent ? `Attivo · ${st.agent.ocr ? 'legge gli screenshot' : 'avvisi e notifiche'}` : 'Non installato', st.agent ? 'ok' : 'todo'],
       ['link', 'Centro di controllo', st.dev && st.hub.ok ? `${MODES[G()?.mode || 'personal']?.label || ''} · ${plural(st.devices.length || 1, 'dispositivo', 'dispositivi')}` : st.dev ? 'Non raggiungibile in questo momento' : 'Non collegato', st.dev && st.hub.ok ? 'ok' : st.dev ? 'todo' : 'na'],
     ];
     return L.map(([i, t, d, s]) => `<div class="card layer-card ${s}"><span class="lc-ic" aria-hidden="true">${ic(i)}</span><div><b>${t}</b><p class="small muted">${d}</p></div>
-      ${s === 'ok' ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : i === 'send' ? `<button class="btn sm" data-go="whatsapp">${ic('send')} ${s === 'todo' ? 'Attiva' : 'Prova'}</button>` : s === 'todo' && i !== 'link' ? `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>` : `<span class="badge ${s === 'todo' ? 'b-warning' : 'b-info'}">${s === 'todo' ? 'Da controllare' : 'Non disponibile'}</span>`}</div>`).join('');
+      ${s === 'ok' ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : i === 'send' ? `<button class="btn sm" data-go="whatsapp">${ic('send')} ${s === 'todo' ? 'Attiva' : 'Prova'}</button>` : i === 'shield' && s === 'todo' ? `<button class="btn sm primary" data-act="vpn">${ic('shieldCheck')} Proteggi</button>` : s === 'todo' && i !== 'link' ? `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>` : `<span class="badge ${s === 'todo' ? 'b-warning' : 'b-info'}">${s === 'todo' ? 'Da controllare' : 'Non disponibile'}</span>`}</div>`).join('');
   };
   REGION.stats = () => {
     const devScanned = st.devices.reduce((a, d) => a + (d.stats?.scanned || 0), 0);
@@ -515,7 +520,9 @@
     const T = await Promise.race([loadTesseract(), sleep(15000).then(() => { throw new Error('timeout'); })]);
     if (!worker) {
       const base = new URL('vendor/tesseract/', location.href).href;
-      const paths = tessLocal ? { workerPath: base + 'worker.min.js', corePath: base + 'core/', langPath: base + 'lang/' } : {};
+      // Nell'app Android la copia interna contiene i dati della lingua già decompressi
+      const bundled = location.host === 'appassets.androidplatform.net';
+      const paths = tessLocal ? { workerPath: base + 'worker.min.js', corePath: base + 'core/', langPath: base + 'lang/', ...(bundled ? { gzip: false } : {}) } : {};
       worker = await T.createWorker('ita+eng', 1, { ...paths, logger: m => { if (m.status === 'recognizing text' && ocrProgress) ocrProgress(m.progress); } })
         .catch(() => T.createWorker('ita+eng', 1, { logger: m => { if (m.status === 'recognizing text' && ocrProgress) ocrProgress(m.progress); } }));
     }
@@ -1068,7 +1075,8 @@
           </div>
           <div><label class="lbl" for="allow">Siti sempre consentiti (uno per riga)</label><textarea id="allow" rows="3" style="min-height:80px" placeholder="es. farmaciadifiducia.it">${esc(canAdmin() && G() ? (G().allow || []).join('\n') : a.allow)}</textarea></div>
           <div><label class="lbl" for="block">Siti sempre bloccati (uno per riga)</label><textarea id="block" rows="3" style="min-height:80px">${esc(canAdmin() && G() ? (G().block || []).join('\n') : a.block)}</textarea></div>
-          ${canAdmin() && G() ? '<p class="tiny">Valgono per tutto il gruppo: estensioni, servizi di sistema e telefoni.</p>' : ''}
+          ${canAdmin() && G() ? `<p class="tiny">Valgono per tutto il gruppo: estensioni, servizi di sistema e telefoni.</p>
+          <div><b class="small">Siti imparati dalla lista nera</b><p class="tiny">FarmaScudo li ha bloccati analizzando le loro pagine. Se uno è lecito, toglilo: verrà anche consentito.</p><div id="learned" class="stack" style="gap:6px;margin-top:6px" aria-live="polite"><span class="tiny">Caricamento…</span></div></div>` : ''}
           <div class="row wrap"><button class="btn sm" data-act="save-adv">${ic('check')} Salva</button><button class="btn sm" data-act="export">${ic('download')} Esporta configurazione</button></div>
         </section>
         <section class="card stack" aria-labelledby="pri-t">
@@ -1083,14 +1091,25 @@
   };
   REGION.layers2 = () => {
     const row = (t, d, ok, action = '') => `<div class="layer"><div style="flex:1"><b class="small">${t}</b><div class="tiny">${d}</div></div>${ok ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : action}</div>`;
+    if (NATIVE) return row('Protezione del telefono', st.vpn === 'on' ? 'Attiva: controlla i siti visitati da tutte le app (VPN locale: il traffico non lascia il telefono)' : 'Non attiva', st.vpn === 'on', `<button class="btn sm primary" data-act="vpn">${ic('shieldCheck')} Proteggi</button>`)
+      + (st.vpn === 'on' ? `<div class="layer"><div style="flex:1"><b class="small">Anche dopo il riavvio</b><div class="tiny">Impostazioni → VPN → FarmaScudo → «VPN sempre attiva»</div></div><button class="btn sm" data-act="vpn-always">${ic('settings')} Apri</button><button class="btn sm ghost" data-act="vpn-off">Disattiva</button></div>` : '')
+      + `<div class="layer"><div style="flex:1"><b class="small">Centro di controllo</b><div class="tiny">${esc(NATIVE.hub() || 'Non collegato: solo controlli manuali')}</div></div><button class="btn sm" data-act="native-hub">${ic('link')} ${NATIVE.hub() ? 'Cambia' : 'Collega'}</button></div>`;
     if (mobile()) return row('Protezione del browser', st.proxy ? 'Attiva sulla rete di casa (proxy del centro di controllo)' : 'Da attivare nelle impostazioni Wi‑Fi', st.proxy, `<button class="btn sm" data-act="install">${ic('download')} Attiva</button>`);
     const a = st.agent;
     return row('Estensione del browser', st.ext ? `Versione ${esc(st.ext)}: blocca siti, inserzioni, messaggi e video` : 'Non rilevata in questo browser (se l\'hai appena installata, ricarica la pagina)', !!st.ext, `<button class="btn sm" data-act="install">${ic('download')} Installa</button>`)
       + row('Servizio di sistema', a ? `${a.mode === 'gestita' ? 'Collegato al centro di controllo' : 'Autonomo'} · ${a.ocr ? 'legge gli screenshot' : 'per leggere gli screenshot installa tesseract'}` : 'Non installato', !!a, `<button class="btn sm" data-act="install">${ic('download')} Installa</button>`)
       + (a ? `<div class="layer"><div style="flex:1"><b class="small">Blocco per tutte le app</b><div class="tiny">${a.systemBlock ? 'Attivo: i siti in lista nera sono bloccati anche fuori dal browser' : 'Non attivo (facoltativo): blocca i siti in lista nera anche fuori dal browser. Si attiva reinstallando con l\'opzione «Blocco per tutte le app», che chiede la password di amministratore.'}</div></div>${a.systemBlock ? `<span class="badge b-safe">${ic('check')} Attivo</span>` : `<span class="badge b-info">Facoltativo</span>`}</div>` : '');
   };
+  async function loadLearned() {
+    const box = $('#learned'); if (!box) return;
+    try {
+      const { learned } = await hubFetch('/api/learned');
+      box.innerHTML = learned.length ? learned.map(h => `<div class="layer"><span class="small" style="flex:1;overflow-wrap:anywhere">${esc(h)}</span><button class="btn sm ghost" data-act="unlearn" data-host="${esc(h)}">${ic('check')} Consenti</button></div>`).join('') : '<span class="tiny">Nessun sito imparato.</span>';
+    } catch { box.innerHTML = '<span class="tiny">Centro di controllo non raggiungibile.</span>'; }
+  }
   /** Stato reale delle notifiche e cosa fare. */
   function notifState() {
+    if (NATIVE) { const n = NATIVE.notifState(); return n === 'granted' ? ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'] : n === 'denied' ? ['denied', 'Bloccate: attivale in Impostazioni del telefono → App → FarmaScudo → Notifiche'] : ['off', 'Non ancora attive']; }
     if (!('Notification' in window)) return ['na', 'Non supportate da questo browser'];
     if (!window.isSecureContext) return ['insecure', `Il browser permette le notifiche solo da indirizzi sicuri: apri l'app da ${location.port ? `http://localhost:${location.port}` : 'http://localhost'}/app/ su questo computer.`];
     if (Notification.permission === 'granted') return ['on', 'Attive: ricevi un avviso quando viene bloccato qualcosa'];
@@ -1181,6 +1200,7 @@
     $('#main').innerHTML = (V[st.route] || V.home)();
     document.title = `${TITLES[st.route] || 'Scudo'} – FarmaScudo`;
     if (st.route === 'scan') drawThumbs();
+    if (st.route === 'settings') loadLearned();
     st.feed.forEach(f => { f.fresh = false; });
   }
   function refresh() {
@@ -1214,8 +1234,9 @@
     while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove();
   }
   function systemNotify(item) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const m = memberOf(item.member);
+    if (NATIVE) return NATIVE.notify(`FarmaScudo: ${item.r.level === 'danger' ? 'bloccata un\'offerta pericolosa' : 'contenuto sospetto'}`, `${m && m.id !== meId() ? m.name + ' · ' : ''}${titleOf(item)} · ${item.r.signals[0]?.label || ''}`, 'activity');
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try { new Notification(`FarmaScudo: ${item.r.level === 'danger' ? 'bloccata un\'offerta pericolosa' : 'contenuto sospetto'}`, { body: `${m && m.id !== meId() ? m.name + ' · ' : ''}${titleOf(item)} · ${item.r.signals[0]?.label || ''}`, icon: 'icons/icon-192.png', tag: 'fs-' + item.id }); } catch { /* notifiche non disponibili */ }
   }
   function applySettings() {
@@ -1274,7 +1295,8 @@
     if (d.unpair) { if (!confirm('Scollegare questo dispositivo?')) return; await hubFetch('/api/devices/' + d.unpair, { method: 'DELETE' }).catch(() => {}); await loadDevices(); return render(); }
     if (d.allow) {
       st.adv.allow = [st.adv.allow, d.allow].filter(Boolean).join('\n'); store.set('adv', st.adv);
-      if (canAdmin() && G()) { G().allow = [...new Set([...(G().allow || []), d.allow])]; await saveGroup(); }
+      if (canAdmin() && G()) { G().allow = [...new Set([...(G().allow || []), d.allow])]; await saveGroup(); await hubFetch('/api/learned/' + encodeURIComponent(d.allow), { method: 'DELETE' }).catch(() => {}); }
+      F.removeFromBlocklist([d.allow]);
       t.outerHTML = `<span class="badge b-info" role="status">${ic('check')} ${esc(d.allow)} consentito ${canAdmin() && G() ? 'per tutto il gruppo' : 'su questa app'}</span>`; return;
     }
     if (d.ptype) {
@@ -1291,10 +1313,20 @@
       case 'analyze': return runCheck();
       case 'manual': { const text = $('#ck-manual').value.trim(); if (text) finishMedia(text, { label: 'Screenshot', fromOcr: false, preview: '' }); return; }
       case 'reanalyze': { const preview = $(`${OUT} .shot-prev, ${OUT} .frames`)?.outerHTML || ''; finishMedia($('#ocr-text').value, { label: 'Screenshot', kindHint: d.kind, fromOcr: true, preview }); return; }
+      case 'unlearn': {
+        if (!confirm(`Togliere ${d.host} dalla lista nera e consentirlo per tutto il gruppo?`)) return;
+        try { await hubFetch('/api/learned/' + encodeURIComponent(d.host), { method: 'DELETE' }); F.removeFromBlocklist([d.host]); await loadMe(); announce(d.host + ' consentito'); loadLearned(); } catch (err) { announce(err.message, true); }
+        return;
+      }
+      case 'native-forget': store.set('device', null); NATIVE.setDevice(''); NATIVE.forget(); return;
       case 'add-member': return editMember(null);
       case 'del-member': { G().members = G().members.filter(m => m.id !== d.id); await saveGroup(); await loadDevices(); layer(''); return render(); }
       case 'game': return window.FSGame?.open(() => { if (st.route === 'learn') render(); });
-      case 'install': return mobile() ? phoneGuide() : installGuide();
+      case 'install': return NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide();
+      case 'vpn': return protectPhone();
+      case 'vpn-off': NATIVE.unprotect(); return;
+      case 'vpn-always': NATIVE.alwaysOn(); return;
+      case 'native-hub': return nativeConnect();
       case 'wa-activate': {
         try {
           const r = await hubFetch('/api/whatsapp/link', { method: 'POST', body: '{}' });
@@ -1310,13 +1342,14 @@
       case 'install-other': return installGuide(d.member, true);
       case 'recheck': { await detectLocal(); $('#ig-res').textContent = mobile() ? (st.proxy ? '✓ Protezione del browser attiva' : 'Non ancora attiva: controlla l\'indirizzo e che il telefono sia sulla rete di casa') : `Estensione: ${st.ext ? 'attiva' : 'non trovata'} · Servizio di sistema: ${st.agent ? 'attivo' : 'non trovato'}`; refresh(); return; }
       case 'notif': {
+        if (NATIVE) { window.FSNative.onNotif = s => { announce(s === 'granted' ? 'Notifiche attive' : 'Notifiche non attivate', s !== 'granted'); render(); }; NATIVE.requestNotif(); return; }
         let res = 'default';
         try { res = await Promise.race([Notification.requestPermission(), sleep(15000).then(() => 'timeout')]); } catch { /* non supportato */ }
         if (res === 'granted') { try { new Notification('FarmaScudo', { body: 'Notifiche attive: ti avviseremo quando blocchiamo qualcosa.', icon: 'icons/icon-192.png' }); } catch { /* ignora */ } announce('Notifiche attive'); }
         else announce(res === 'denied' ? 'Notifiche bloccate dal browser' : 'Nessuna risposta dal browser: controlla l\'icona delle notifiche accanto all\'indirizzo', true);
         render(); $('#notif-d')?.focus(); return;
       }
-      case 'notif-test': { try { new Notification('FarmaScudo – prova', { body: 'Le notifiche funzionano.', icon: 'icons/icon-192.png' }); announce('Notifica di prova inviata'); } catch { announce('Notifica non riuscita', true); } return; }
+      case 'notif-test': { if (NATIVE) { NATIVE.notify('FarmaScudo – prova', 'Le notifiche funzionano.', 'settings'); announce('Notifica di prova inviata'); return; } try { new Notification('FarmaScudo – prova', { body: 'Le notifiche funzionano.', icon: 'icons/icon-192.png' }); announce('Notifica di prova inviata'); } catch { announce('Notifica non riuscita', true); } return; }
       case 'save-adv': {
         st.adv.allow = $('#allow').value; st.adv.block = $('#block').value;
         if (canAdmin() && G()) { G().allow = st.adv.allow.split(/[\s,]+/).filter(Boolean); G().block = st.adv.block.split(/[\s,]+/).filter(Boolean); await saveGroup(); }
@@ -1330,7 +1363,7 @@
       case 'leave': {
         if (!confirm('Scollegare questo dispositivo dal centro di controllo?')) return;
         await hubFetch('/api/devices/' + st.dev.id, { method: 'DELETE' }).catch(() => {});
-        store.set('device', null); location.reload(); return;
+        store.set('device', null); if (NATIVE) NATIVE.setDevice(''); location.reload(); return;
       }
       case 'reset': {
         if (!confirm('Azzerare il centro di controllo? Tutti i dispositivi verranno scollegati e le regole cancellate.')) return;
@@ -1428,6 +1461,7 @@
   /* ------------------------------ rilevamento reale di estensione e servizio */
   async function detectLocal() {
     st.ext = document.documentElement.dataset.farmascudoExt || null;
+    if (NATIVE) { st.agent = null; st.vpn = NATIVE.protection(); return; }
     if (mobile()) {
       st.agent = null;
       // Protezione del browser del telefono: risponde solo se la navigazione passa dal proxy del centro di controllo
@@ -1459,7 +1493,9 @@
           <input id="pair-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="\\d{3} ?\\d{3}" value="${esc(pairCode || '')}" placeholder="123 456" required>
           <label class="sr-only" for="pair-name">Nome del dispositivo</label><input id="pair-name" type="text" value="${esc(deviceName())}">
           <button class="btn primary big xl" type="submit">${ic('link')} Collega</button></form>
-        <p id="pair-err" class="small" role="alert"></p>`;
+        <p id="pair-err" class="small" role="alert"></p>
+        ${detectOS() === 'android' && !NATIVE && st.hub.apk ? `<p class="small">Hai l'app FarmaScudo? Protegge tutto il telefono, anche fuori casa.</p>
+          <div class="row wrap" style="justify-content:center"><a class="btn light big" href="${esc(appLink(pairCode))}">${ic('phone')} Apri nell'app</a><a class="btn ghost light-ghost" href="/dist/FarmaScudo.apk" download>${ic('download')} Scarica l'app Android</a></div>` : ''}`;
     } else {
       body = `<h1 id="onb-t" tabindex="-1">Proteggiti dai farmaci falsi</h1>
         <p>FarmaScudo blocca i siti, le inserzioni, i messaggi e i video che vendono farmaci in modo illegale o prodotti non conformi. <b>Basta un clic.</b></p>${a11y}
@@ -1476,10 +1512,34 @@
       e.preventDefault();
       try {
         const r = await hubFetch('/api/devices/register', { method: 'POST', body: JSON.stringify({ code: $('#pair-code').value, name: $('#pair-name').value, os: detectOS(), type: 'app' }) });
-        st.dev = { id: r.device.id, token: r.device.token, member: r.device.member }; store.set('device', st.dev);
+        st.dev = { id: r.device.id, token: r.device.token, member: r.device.member }; store.set('device', st.dev); if (NATIVE) NATIVE.setDevice(JSON.stringify({ ...st.dev, hub: location.origin }));
         runSetup(null);
       } catch (err) { $('#pair-err').textContent = err.message; $('#pair-code').focus(); }
     });
+  }
+  /** Link che apre l'app Android già collegata a questo centro (se non è installata, scarica l'app). */
+  function appLink(code) {
+    const q = `hub=${encodeURIComponent(location.origin)}&code=${String(code || '').replace(/\D/g, '')}`;
+    return `intent://pair?${q}#Intent;scheme=farmascudo;package=app.farmascudo;S.browser_fallback_url=${encodeURIComponent(location.origin + '/dist/FarmaScudo.apk')};end`;
+  }
+  /** App Android: protezione del telefono con la VPN locale (Android chiede conferma una sola volta). */
+  function protectPhone() {
+    window.FSNative.onProtection = s => { st.vpn = s; refresh(); if ($('[data-region="layers2"]')) $('[data-region="layers2"]').innerHTML = REGION.layers2(); announce(s === 'on' ? 'Protezione del telefono attiva' : 'Protezione del telefono non attiva', s !== 'on'); };
+    NATIVE.protect();
+  }
+  /** App Android senza centro di controllo: indirizzo e codice (oppure solo controlli manuali). */
+  function nativeConnect() {
+    layer(`<div class="overlay" data-close><div class="drawer narrow" role="dialog" aria-modal="true" aria-labelledby="nc-t">
+      <div class="dhead"><h2 id="nc-t" class="h3">Collega l'app al centro di controllo</h2><button class="iconbtn" data-close aria-label="Chiudi">${ic('x')}</button></div>
+      <form class="dbody" id="nc-form">
+        <p class="small">Il modo più semplice: sul computer apri FarmaScudo → <b>Dispositivi → Collega</b> e inquadra il codice QR con la fotocamera del telefono, poi tocca <b>Apri nell'app</b>.</p>
+        <p class="small">Oppure inserisci qui l'indirizzo del centro e il codice di 6 cifre:</p>
+        <div><label class="lbl" for="nc-hub">Indirizzo del centro di controllo</label><input id="nc-hub" type="url" inputmode="url" placeholder="http://192.168.1.10:8080" value="${esc(NATIVE.hub() || '')}" required></div>
+        <div><label class="lbl" for="nc-code">Codice di collegamento</label><input id="nc-code" inputmode="numeric" maxlength="7" placeholder="123 456" required></div>
+        <button class="btn primary big" type="submit">${ic('link')} Collega</button>
+        ${NATIVE.hub() ? `<button class="btn ghost" type="button" data-act="native-forget">${ic('trash')} Scollega e usa solo i controlli manuali</button>` : `<button class="btn ghost" type="button" data-close>Usa solo i controlli manuali</button>`}
+      </form></div></div>`);
+    $('#nc-form').onsubmit = e => { e.preventDefault(); let h = $('#nc-hub').value.trim(); if (!/^https?:\/\//.test(h)) h = 'http://' + h; NATIVE.connect(h.replace(/\/+$/, ''), $('#nc-code').value.replace(/\D/g, '')); };
   }
   async function onboardAction(k, btn) {
     if (k === 'bigtext') { st.settings.fs = st.settings.fs > 18 ? 17 : 21; applySettings(); btn.setAttribute('aria-pressed', st.settings.fs > 18); return; }
@@ -1511,7 +1571,7 @@
     admin.color = '#14857b';
     try {
       const r = await hubFetch('/api/setup', { method: 'POST', body: JSON.stringify({ group: { mode, name: MODES[mode].label, members: [admin] }, device: { name: deviceName(), os: detectOS(), type: 'app' } }) });
-      st.dev = { id: r.device.id, token: r.device.token, member: r.device.member }; store.set('device', st.dev);
+      st.dev = { id: r.device.id, token: r.device.token, member: r.device.member }; store.set('device', st.dev); if (NATIVE) NATIVE.setDevice(JSON.stringify({ ...st.dev, hub: location.origin }));
     } catch (e) {
       $('.onb .box').insertAdjacentHTML('beforeend', `<p class="notice warn" role="alert">${ic('alert')}<span>${esc(e.message)}</span></p>`);
       return;
@@ -1539,7 +1599,11 @@
     const meta = F.stats.meta, n = id => nf(meta?.sources.find(s => s.id === id)?.records || 0);
     await step('Centro di controllo', async () => [true, `${MODES[G()?.mode || mode || 'personal'].label} · ${devLabel(st.dev.id)} collegato come ${ROLES[st.role].toLowerCase()}`]);
     await step('Dati ufficiali', async () => [!!meta, `${n('aifa-confezioni')} medicinali AIFA · ${n('farmacie')} farmacie e ${n('parafarmacie')} parafarmacie (dati del ${meta ? new Date(meta.updated).toLocaleDateString('it-IT') : '—'})`]);
-    if (mobile()) {
+    if (NATIVE) {
+      await step('Controllo di screenshot, foto e video', async () => [true, 'Da qualsiasi app: Condividi → FarmaScudo']);
+      await step('Protezione del telefono', async () => st.vpn === 'on' ? [true, 'Attiva in tutte le app, anche fuori casa'] : [false, 'Da attivare con un tocco qui sotto']);
+      await step('Canale Telegram', async () => { await waStatus(); return st.wa?.linked ? [true, 'Attivo'] : st.hub.whatsapp || st.hub.telegram ? [false, 'Da attivare con un tocco nella sezione Telegram'] : [null, 'Non ancora configurato da chi amministra']; });
+    } else if (mobile()) {
       await step('Controllo di screenshot, foto e video', async () => [true, 'Da qualsiasi app: Condividi → FarmaScudo (installa l\'app dal menu del browser: "Aggiungi a schermata Home")']);
       await step('Protezione del browser', async () => st.proxy ? [true, 'Attiva sulla rete di casa'] : st.hub.proxy ? [false, 'Da attivare nelle impostazioni Wi‑Fi: ti guidiamo noi'] : [null, 'Disponibile quando il centro di controllo è avviato per la rete locale']);
       await step('Canale Telegram', async () => { await waStatus(); return st.wa?.linked ? [true, 'Attivo: mandagli screenshot, foto, video, link o testi'] : st.hub.whatsapp || st.hub.telegram ? [false, `Da attivare con un tocco: «Attiva su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}»`] : [null, 'Non ancora configurato da chi amministra: puoi provarlo nell\'anteprima']; });
@@ -1559,6 +1623,7 @@
       });
     }
     await step('Notifiche', async () => {
+      if (NATIVE) { if (NATIVE.notifState() === 'default') { await new Promise(res => { window.FSNative.onNotif = res; NATIVE.requestNotif(); setTimeout(res, 15000); }); } return NATIVE.notifState() === 'granted' ? [true, 'Riceverai un avviso quando blocchiamo qualcosa'] : [false, 'Non attive: puoi attivarle dalle Impostazioni']; }
       if (!('Notification' in window)) return [null, 'Non supportate da questo browser'];
       if (Notification.permission === 'default') { try { await Promise.race([Notification.requestPermission(), sleep(6000)]); } catch { /* ignora */ } }
       return Notification.permission === 'granted' ? [true, 'Riceverai un avviso quando blocchiamo qualcosa'] : [false, 'Non attive: puoi attivarle dalle Impostazioni'];
@@ -1567,13 +1632,14 @@
     $('#onb-ic').innerHTML = ic(done ? 'shieldCheck' : 'shield');
     $('#onb-t').textContent = done ? 'Fatto! Sei protetto' : 'Quasi fatto';
     $('#onb-p').textContent = done ? (mobile() ? 'Usa "Condividi → FarmaScudo" per controllare quello che ricevi.' : 'Da adesso blocchiamo le offerte illegali di farmaci.') : 'Manca l\'ultimo passo per bloccare davvero la navigazione: installa l\'estensione e il servizio di sistema.';
-    box.insertAdjacentHTML('beforeend', `<div class="row wrap" style="justify-content:center">${!done && (!mobile() || st.hub.proxy) ? `<button class="btn primary big" id="onb-install">${ic('download')} ${mobile() ? 'Attiva la protezione del browser' : 'Installa la protezione'}</button>` : ''}<button class="btn ${done ? 'primary big xl' : 'ghost light-ghost'}" id="onb-go">${ic('check')} ${done ? 'Inizia' : 'Lo faccio dopo'}</button></div>`);
+    box.insertAdjacentHTML('beforeend', `<div class="row wrap" style="justify-content:center">${!done && (NATIVE || !mobile() || st.hub.proxy) ? `<button class="btn primary big" id="onb-install">${ic(NATIVE ? 'shieldCheck' : 'download')} ${NATIVE ? 'Proteggi questo telefono' : mobile() ? 'Attiva la protezione del browser' : 'Installa la protezione'}</button>` : ''}<button class="btn ${done ? 'primary big xl' : 'ghost light-ghost'}" id="onb-go">${ic('check')} ${done ? 'Inizia' : 'Lo faccio dopo'}</button></div>`);
     $(done ? '#onb-go' : '#onb-install').focus();
     if (st.settings.speak) speak($('#onb-t').textContent + '. ' + $('#onb-p').textContent);
-    const finish = () => { history.replaceState(null, '', location.pathname + '#home'); st.route = 'home'; layer(''); render(); connectStream(); };
+    const start = NATIVE ? 'scan' : 'home';
+    const finish = () => { history.replaceState(null, '', location.pathname + '#' + start); st.route = start; layer(''); render(); connectStream(); };
     $('#onb-go').onclick = finish;
     if (mobile() && (st.hub.whatsapp || st.hub.telegram) && !st.wa?.linked) { box.insertAdjacentHTML('beforeend', `<button class="btn ghost light-ghost" id="onb-wa">${ic('chat')} Attiva FarmaScudo su ${st.hub.telegram ? 'Telegram' : 'WhatsApp'}</button>`); $('#onb-wa').onclick = () => { finish(); go('whatsapp'); }; }
-    $('#onb-install')?.addEventListener('click', () => { finish(); mobile() ? phoneGuide() : installGuide(); });
+    $('#onb-install')?.addEventListener('click', () => { finish(); NATIVE ? protectPhone() : mobile() ? phoneGuide() : installGuide(); });
   }
 
   /* ----------------------------------------- contenuti condivisi da altre app */
@@ -1591,17 +1657,34 @@
   }
 
   /* ------------------------------------------------------------------ avvio */
+  if (NATIVE) {
+    window.FSNative = window.FSNative || {};
+    // Contenuti condivisi da altre app (testo, foto, video) e tasto Indietro di Android
+    window.FSNativeReceive = async m => {
+      if (m.text) { go('scan', false); $('#ck-text').value = m.text; return runCheck(); }
+      if (m.file) { try { const b = await (await fetch(m.file)).blob(); readFile(new File([b], m.name || 'condiviso', { type: m.mime || b.type })); } catch { announce('Contenuto condiviso non leggibile', true); } }
+    };
+    window.FSNativeBack = () => {
+      if ($('#layer').innerHTML && !$('.onb')) { layer(''); return true; }
+      if (st.route !== 'scan') { go('scan'); return true; }
+      return false;
+    };
+    window.FSNative.onRoute = r => go(r);
+    document.documentElement.classList.add('native');
+  }
   (async () => {
     applySettings(); applyCustom();
     const q = new URLSearchParams(location.search);
     try { st.hub = { ...st.hub, ...(await hubFetch('/api/hello')), ok: true }; } catch { st.hub.ok = false; }
     if (st.dev && st.hub.ok) { try { await loadMe(); } catch { /* token non più valido */ } }
+    if (NATIVE && st.hub.ok) NATIVE.setDevice(st.dev ? JSON.stringify({ ...st.dev, hub: location.origin }) : '');
     await detectLocal();
     render();
     setTimeout(async () => { const before = !!st.ext; await detectLocal(); if (!!st.ext !== before) refresh(); }, 1500);
     setInterval(async () => { await detectLocal(); if (!$('#layer').innerHTML) refresh(); }, 30000);
     if (q.has('pair') && st.hub.ok && !st.dev) return onboarding(q.get('pair').replace(/(\d{3})(\d{3})/, '$1 $2'));
     if (!st.dev && st.hub.ok) return onboarding();
+    if (NATIVE && !NATIVE.hub()) nativeConnect();
     if (!st.hub.ok) announce('Centro di controllo non raggiungibile: puoi comunque controllare contenuti e prodotti.');
     connectStream();
     sharedContent();

@@ -1,0 +1,44 @@
+package app.farmascudo
+
+import android.content.Context
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Impostazioni dell'app: indirizzo del centro di controllo, dispositivo collegato, protezione attiva. */
+class Prefs(ctx: Context) {
+    private val p = ctx.applicationContext.getSharedPreferences("farmascudo", Context.MODE_PRIVATE)
+    var hub: String
+        get() = p.getString("hub", "") ?: ""
+        set(v) = p.edit().putString("hub", v.trimEnd('/')).apply()
+    /** {"id","token","member","hub"} del dispositivo collegato (serve alla protezione VPN per parlare con il centro). */
+    var device: String
+        get() = p.getString("device", "") ?: ""
+        set(v) = p.edit().putString("device", v).apply()
+    var protect: Boolean
+        get() = p.getBoolean("protect", false)
+        set(v) = p.edit().putBoolean("protect", v).apply()
+    var rules: String
+        get() = p.getString("rules", "") ?: ""
+        set(v) = p.edit().putString("rules", v).apply()
+
+    fun token(): String = runCatching { JSONObject(device).optString("token") }.getOrDefault("")
+    fun deviceHub(): String = runCatching { JSONObject(device).optString("hub") }.getOrNull()?.takeIf { it.isNotBlank() } ?: hub
+}
+
+/** Chiamate al centro di controllo (JSON, con il token del dispositivo). */
+object Hub {
+    fun call(base: String, path: String, token: String, body: String? = null, timeoutMs: Int = 5000): JSONObject? = try {
+        val c = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
+        c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
+        c.setRequestProperty("Content-Type", "application/json")
+        if (token.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $token")
+        if (body != null) { c.requestMethod = "POST"; c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
+        val ok = c.responseCode in 200..299
+        val text = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        c.disconnect()
+        if (ok) JSONObject(text) else null
+    } catch (e: Exception) { null }
+
+    fun reachable(base: String): Boolean = base.isNotBlank() && call(base, "/api/hello", "", null, 2500)?.optString("app") == "farmascudo-hub"
+}

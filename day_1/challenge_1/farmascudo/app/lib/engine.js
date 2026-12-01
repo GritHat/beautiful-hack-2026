@@ -90,6 +90,9 @@
   const RX_OK = /(solo|soltanto)\s+con\s+(ricetta|prescrizione)|con\s+ricetta\s+medica|ricetta\s+medica\s+(obbligatoria|necessaria)|prenot[ao]\s+(e\s+)?ritir|ritiro\s+in\s+farmacia|solo\s+in\s+farmacia|vendibile\s+solo\s+in\s+farmacia/i;
   const EXPLICIT_SALE = ['no_prescription', 'payment', 'anonymous_ship', 'chat_only', 'private_seller', 'offplatform_cta', 'urgency'];
   // Siti di informazione e istituzionali: parlano di farmaci, non li vendono.
+  // Motori di ricerca, social, marketplace, servizi e siti istituzionali: mai in lista nera e mai bloccati per intero
+  // (ospitano contenuti di altri: si valutano i singoli annunci, post e link, non il sito).
+  const PLATFORM = /(^|\.)(google|googleusercontent|gstatic|googleapis|bing|duckduckgo|yahoo|ecosia|qwant|yandex|startpage|baidu|brave|search\.brave|facebook|fb|instagram|tiktok|youtube|youtu|whatsapp|telegram|t|messenger|wikipedia|wikimedia|amazon|ebay|subito|vinted|etsy|aliexpress|temu|shein|x|twitter|threads|reddit|linkedin|pinterest|snapchat|apple|icloud|microsoft|live|outlook|office|msn|android|samsung|mozilla|cloudflare|akamai|github|gitlab|openai|claude|anthropic|chatgpt|gmail|yahoomail|libero|virgilio|tim|vodafone|windtre|iliad|poste|paypal|satispay|trovaprezzi|prezzifarmaco|idealo|kelkoo|glovo|deliveroo|justeat|booking|tripadvisor)\.[a-z]{2,}(\.[a-z]{2})?$|(^|\.)(gov\.it|gov|europa\.eu|who\.int|edu)$/i;
   const TRUSTED_INFO = /(^|\.)(gov\.it|salute\.gov\.it|aifa\.gov\.it|iss\.it|europa\.eu|who\.int|wikipedia\.org|treccani\.it|ansa\.it|repubblica\.it|corriere\.it|ilsole24ore\.com|lastampa\.it|rainews\.it|ilpost\.it|fanpage\.it|my-personaltrainer\.it|humanitas\.it|issalute\.it|msdmanuals\.com|nih\.gov|fda\.gov|ema\.europa\.eu)$/i;
   const SALE_INTENT = /vend[oi]|cedo|svend|regal[oa]|prezz|€|\beuro\b|ordin[ai]|compra|acquist|disponibil|spedi|pagament|offert|scont|promo|link|scrivimi|contattami|consegn|carrello|t\.me|wa\.me|codice/i;
   const KIND_OF = { whatsapp: 'message', telegram: 'message', messenger: 'message', signal: 'message', sms: 'message',
@@ -145,10 +148,11 @@
   // Si possono aggiungere alla lista nera solo veri domini pubblici: mai IP, localhost o nomi della rete locale.
   function learnable(host) {
     const h = String(host || '').toLowerCase();
-    return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(h) && !/\.(local|lan|home|internal|localhost|test|example|invalid)$/.test(h) && !TRUSTED_INFO.test(h);
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(h) && !/\.(local|lan|home|internal|localhost|test|example|invalid)$/.test(h) && !TRUSTED_INFO.test(h) && !PLATFORM.test(h);
   }
   function addAuthorized(domains) { (domains || []).forEach(d => AUTHORIZED_SITES.add(String(d).toLowerCase().replace(/^www\./, ''))); }
   function addToBlocklist(domains) { (domains || []).forEach(d => DATA.blocklist.add(String(d).toLowerCase())); }
+  function removeFromBlocklist(domains) { (domains || []).forEach(d => { DATA.blocklist.delete(String(d).toLowerCase()); DATA.blocklist.delete('www.' + String(d).toLowerCase()); }); }
 
   // Validazione formale della Partita IVA italiana (algoritmo di controllo ufficiale).
   function validPiva(p) {
@@ -219,7 +223,8 @@
     const add = (id, w, label, detail, src) => signals.push({ id, w, label, detail, source: SRC[src] || SRC.community });
 
     // 0) Dominio già segnalato
-    if (host && [...DATA.blocklist].some(b => host === b || host.endsWith('.' + b))) {
+    const platform = !!host && PLATFORM.test(host);
+    if (host && !platform && [...DATA.blocklist].some(b => host === b || host.endsWith('.' + b))) {
       add('blocklist', 100, 'Sito già segnalato come fraudolento', `Il dominio ${host} è presente nella lista nera aggiornata.`, 'community');
     }
 
@@ -327,7 +332,7 @@
       add('no_info', 6, 'Mancano le informazioni sul farmaco', 'Nessun riferimento a foglietto illustrativo, posologia o avvertenze.', 'capsule');
 
     const raw = signals.reduce((a, s) => a + s.w, 0) + positives.reduce((a, p) => a + p.w, 0);
-    return finish({ score: Math.max(0, Math.min(100, raw)), signals, positives, drugs, piva, host, channel, kind, price, inspection, sale: saleIntent, info: infoPage, registered: registeredSeller, verified: verifiedSeller,
+    return finish({ score: Math.max(0, Math.min(100, raw)), signals, positives, drugs, piva, host, channel, kind, price, inspection, sale: saleIntent, info: infoPage, platform, registered: registeredSeller, verified: verifiedSeller,
       pharma: drugs.length > 0 || signals.length > 0 || !!(inspection && inspection.products.length) }, opts);
   }
 
@@ -354,6 +359,9 @@
     if (r.registered && r.level === 'danger' && !r.signals.some(s => ['blocklist', 'no_prescription', 'piva_invalid'].includes(s.id))) r.level = 'warning';
     // Pagine informative (notizie, siti istituzionali): al massimo un avviso, salvo siti già in lista nera.
     if (r.info && r.level === 'danger' && !r.signals.some(s => s.id === 'blocklist')) r.level = 'warning';
+    // Motori di ricerca, social, marketplace: il sito non si blocca mai per intero (al massimo un avviso);
+    // gli annunci e i link pericolosi che contiene vengono valutati e bloccati uno per uno.
+    if (r.platform && r.level === 'danger') r.level = 'warning';
     r.action = r.level === 'danger' ? (th.blockAction ? 'block' : 'warn') : r.level === 'warning' ? 'warn' : 'allow';
     r.kindLabel = KINDS[r.kind] || '';
     r.verdict = r.level === 'danger' ? 'Pericoloso: bloccato'
@@ -406,7 +414,7 @@
 
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-  const api = { analyze, loadData, addToBlocklist, addAuthorized, learnable, TRUSTED_INFO, validPiva, hostOf, deobfuscate, inferContext, parsePrice, SOURCES: SRC, KINDS, POLICIES,
+  const api = { analyze, loadData, addToBlocklist, removeFromBlocklist, isPlatform: h => PLATFORM.test(String(h || '').toLowerCase()), addAuthorized, learnable, TRUSTED_INFO, validPiva, hostOf, deobfuscate, inferContext, parsePrice, SOURCES: SRC, KINDS, POLICIES,
     isAuthorizedSite: h => [...AUTHORIZED_SITES].some(d => h === d || h.endsWith('.' + d)),
     RULES: RULES.map(r => ({ id: r.id, w: r.w, label: r.label, source: SRC[r.src] })),
     get stats() { return { piva: DATA.piva.size, drugs: DATA.drugsFirst.size, blocklist: DATA.blocklist.size, meta: DATA.meta }; },

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scudo con spunta, come nell'app web -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="30" android:translateY="30">
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.4"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M24,4L41,10V24C41,35 33,42 24,45C15,42 7,35 7,24V10Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.8"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M16,24L22,30L32,19" />
+    </group>
+</vector>

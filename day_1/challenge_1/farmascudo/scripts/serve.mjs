@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import * as PACK from './pack.mjs';
-import { startProxy, pacFile, analyzeSite, fetchPage } from './proxy.mjs';
+import { startProxy, pacFile, analyzeSite, fetchPage, createSiteChecker, PHARMA_HOST } from './proxy.mjs';
 import { speakText, stopSpeaking } from './speak.mjs';
 import { createWhatsApp, waConfigured, ocrAvailable, ffmpegAvailable, WA } from './whatsapp.mjs';
 import { startTelegram, tgConfigured, TG } from './telegram.mjs';
@@ -216,9 +216,11 @@ const sanitizeGroup = g => ({
 
 // Un sito di vendita bloccato per contenuto viene aggiunto alla lista nera condivisa (mai social, chat o siti autorizzati).
 const NEVER_LEARN = /(^|\.)(facebook|instagram|tiktok|youtube|whatsapp|telegram|google|bing|duckduckgo|wikipedia|amazon|ebay|subito|vinted|x|twitter|threads|reddit|salute\.gov|aifa\.gov|gov)\.\w+$/;
-function learn(ev) {
+/** Lista nera condivisa: impara SOLO dall'analisi di pagine intere (estensione, proxy, protezione del telefono).
+ *  Screenshot, foto, video e messaggi mostrano solo una parte: un errore di lettura non deve bloccare un intero sito. */
+function learn(ev, { page = false } = {}) {
   const host = F.hostOf(ev.ad.url || '');
-  if (!F.learnable(host) || ev.result?.level !== 'danger' || ev.ad.kind !== 'web' || NEVER_LEARN.test(host) || state.learned.includes(host)) return;
+  if (!page || !F.learnable(host) || ev.result?.level !== 'danger' || ev.ad.kind !== 'web' || (state.group?.allow || []).some(a => host === a || host.endsWith('.' + a)) || NEVER_LEARN.test(host) || state.learned.includes(host)) return;
   state.learned.push(host); F.addToBlocklist([host]); save();
   broadcast('blocklist', { add: [host] });
 }
@@ -231,7 +233,7 @@ function channelEvent({ device, member, ad, rep }) {
     ad: shared ? { ...ad, text: String(ad.text || '').slice(0, 4000) } : { ...ad, title: '', text: '', url: ad.kind === 'web' ? ad.url : '' },
     result: { level: rep.level, score: rep.score, kind: rep.kind, verdict: rep.verdict, reasons: rep.reasons.slice(0, 5), product: rep.product ? `${rep.product.actual}${rep.product.consistent ? '' : ': ' + rep.product.issues[0]}` : '' } };
   state.events = [ev, ...state.events].slice(0, 500);
-  learn({ ad, result: ev.result }); save();
+  save();
   broadcast('event', ev);
 }
 const whatsapp = createWhatsApp({ state, save, REPORT, F, analyzeSite: (u, pol) => analyzeSite(u, REPORT, pol), memberOf, policyFor, onEvent: channelEvent, tgUser: () => TG.username });
@@ -251,7 +253,7 @@ async function api(req, res, url) {
       const local = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
       // Il percorso sul disco serve solo a chi usa questo computer (istruzioni per installare estensione e servizio)
       return json(res, 200, { app: 'farmascudo-hub', version: '1.1', setup: !!state.group, lan: lanUrls(), https: !!TLS, proxy: proxy ? PROXY_PORT : null,
-        whatsapp: waConfigured(), telegram: tgConfigured(), ocr: await ocrAvailable(), video: await ffmpegAvailable(), ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
+        whatsapp: waConfigured(), telegram: tgConfigured(), apk: await stat(join(ROOT, 'dist', 'installers', 'FarmaScudo.apk')).then(() => true, () => false), ocr: await ocrAvailable(), video: await ffmpegAvailable(), ...(local ? { root: ROOT.replace(/\/$/, '') } : {}) });
     }
 
     // Prima configurazione: crea il gruppo e registra questo dispositivo come amministratore.
@@ -304,6 +306,33 @@ async function api(req, res, url) {
     if (path === '/api/fetch-page' && req.method === 'POST') {
       const b = await body(req);
       try { return json(res, 200, await fetchPage(String(b.url || ''), 12000)); } catch (e) { return json(res, 502, { error: e.name === 'TimeoutError' ? 'il sito non risponde' : e.message }); }
+    }
+
+    // Lista nera imparata: chi amministra la vede e toglie i siti segnalati per errore
+    // (il sito va anche tra i "sempre consentiti", che valgono su estensioni, servizi di sistema, proxy e app)
+    if (path === '/api/learned') return json(res, 200, { learned: state.learned });
+    if (path.startsWith('/api/learned/') && req.method === 'DELETE') {
+      if (roleOf(dev) !== 'admin') return json(res, 403, { error: 'Solo chi amministra' });
+      const host = decodeURIComponent(path.slice('/api/learned/'.length)).toLowerCase().replace(/^www\./, '');
+      state.learned = state.learned.filter(h => h !== host && h !== 'www.' + host);
+      F.removeFromBlocklist([host]);
+      if (state.group) state.group.allow = [...new Set([...(state.group.allow || []), host])];
+      for (const [k] of sites.cache) if (k === host || k.endsWith('.' + host)) sites.cache.delete(k);
+      if (proxy) for (const [k] of proxy.cache) if (k === host || k.endsWith('.' + host)) proxy.cache.delete(k);
+      save(); broadcast('group', state.group);
+      return json(res, 200, { ok: true, learned: state.learned });
+    }
+
+    // Protezione VPN dell'app Android: regole per decidere sul telefono e controllo dei siti con nomi da farmacia
+    if (path === '/api/site-rules') {
+      const g = state.group || {};
+      return json(res, 200, { block: [...new Set([...F.blocklist, ...(g.block || [])])], allow: g.allow || [], pharma: PHARMA_HOST.source, updated: Date.now() });
+    }
+    if (path === '/api/site-check' && req.method === 'POST') {
+      const b = await body(req);
+      const d = await sites.decide(String(b.host || ''));
+      if (d.block) proxyBlocked({ host: d.host, reasons: d.reasons, product: d.product, known: d.known, device: dev, ip: 'vpn-' + dev.id, via: 'protezione del telefono' });
+      return json(res, 200, { block: !!d.block, host: d.host, reasons: (d.reasons || []).slice(0, 4) });
     }
 
     // Canale WhatsApp: attivazione dal telefono collegato, stato, anteprima (anche senza credenziali Meta)
@@ -365,7 +394,7 @@ async function api(req, res, url) {
       state.events = [ev, ...state.events].slice(0, 500);
       if (result.level === 'danger') dev.stats.blocked++; else if (result.level === 'warning') dev.stats.warned++;
       dev.stats.scanned++;
-      learn({ ad, result });
+      learn({ ad, result }, { page: b.ad?.page === true });
       save();
       broadcast('event', ev);
       return json(res, 200, { ok: true });
@@ -402,6 +431,10 @@ async function handler(req, res) {
   }
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
   // Pacchetti per installatori e criteri dei browser
+  if (url.pathname === '/dist/FarmaScudo.apk') {
+    try { const buf = await readFile(join(ROOT, 'dist', 'installers', 'FarmaScudo.apk')); res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': buf.length, 'Content-Disposition': 'attachment; filename="FarmaScudo.apk"' }); return res.end(buf); }
+    catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('App Android non ancora compilata: npm run android'); }
+  }
   const d = url.pathname.match(/^\/dist\/(farmascudo\.(?:tar\.gz|zip|crx)|extension\.zip|updates\.xml)$/);
   if (d) {
     try {
@@ -425,19 +458,20 @@ async function handler(req, res) {
 
 // Blocco dal proxy dei telefoni: evento per l'app (dispositivo e chi amministra) e lista nera del gruppo
 const recent = new Map();
-function proxyBlocked({ host, reasons, product, known, device, ip }) {
+function proxyBlocked({ host, reasons, product, known, device, ip, via = 'rete di casa' }) {
   const k = host + '|' + ip;
   if (recent.get(k) > Date.now() - 120e3) return; // i browser ripetono le richieste: un solo avviso ogni 2 minuti
   recent.set(k, Date.now());
   const ev = { id: randomBytes(6).toString('hex'), time: Date.now(), deviceId: device?.id || null, member: device?.member || null, shared: true,
-    ad: { title: host, text: '', url: `https://${host}/`, channel: 'web', kind: 'web', source: `${device?.name || 'Telefono'} · rete di casa` },
+    ad: { title: host, text: '', url: `https://${host}/`, channel: 'web', kind: 'web', source: `${device?.name || 'Telefono'} · ${via}` },
     result: { level: 'danger', score: 100, kind: 'web', verdict: 'Pericoloso: bloccato', reasons: reasons.slice(0, 5), product: product ? `${product.actual}${product.consistent ? '' : ': ' + product.issues[0]}` : '' } };
   state.events = [ev, ...state.events].slice(0, 500);
   if (device) { device.stats.blocked++; device.stats.scanned++; }
-  if (!known) learn({ ad: ev.ad, result: ev.result });
+  if (!known) learn({ ad: ev.ad, result: ev.result }, { page: true });
   save();
   broadcast('event', ev);
 }
+const sites = createSiteChecker({ F, REPORT, lists: () => ({ allow: state.group?.allow || [], block: state.group?.block || [] }) });
 let proxy = null;
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !args.includes('--no-proxy')) {
   proxy = startProxy({ port: PROXY_PORT, F, REPORT, EDU, lists: () => ({ allow: state.group?.allow || [], block: state.group?.block || [] }),

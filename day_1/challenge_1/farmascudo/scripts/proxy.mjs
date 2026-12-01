@@ -9,7 +9,7 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 
-const PHARMA_HOST = /(farmac|pharm|pill|drug|meds?\b|\brx|rx[a-z]|viagra|cialis|kamagra|levitra|modafinil|tramadol|xanax|ozempic|semaglut|mounjaro|dimagr|slim|diet|integrator|supplement|sildenafil|tadalafil|steroid|anabol|testoster|sonnifer|ricetta)/i;
+export const PHARMA_HOST = /(farmac|pharm|pill|drug|meds?\b|\brx|rx[a-z]|viagra|cialis|kamagra|levitra|modafinil|tramadol|xanax|ozempic|semaglut|mounjaro|dimagr|slim|diet|integrator|supplement|sildenafil|tadalafil|steroid|anabol|testoster|sonnifer|ricetta)/i;
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|.*\.local$)/i;
 
 /** Scarica una pagina pubblica e ne estrae testo, segnali di negozio e link al Ministero (come l'estensione). */
@@ -42,7 +42,9 @@ export function pacFile(proxyHost, proxyPort, hubHost) {
 `;
 }
 
-export function startProxy({ port, F, REPORT, EDU, lists, deviceByIp, onBlock, log = () => {} }) {
+/** Decide se bloccare un sito: lista nera e regole del gruppo subito, controllo del contenuto per i nomi da farmacia.
+ *  Usato dal proxy della rete di casa e dalla protezione VPN dell'app Android. */
+export function createSiteChecker({ F, REPORT, lists }) {
   const cache = new Map(); // host -> { level, reasons, until }
   const pending = new Map();
   const matches = (host, list) => list.some(d => host === d || host.endsWith('.' + d));
@@ -62,7 +64,7 @@ export function startProxy({ port, F, REPORT, EDU, lists, deviceByIp, onBlock, l
   }
 
   /** Decide se bloccare un sito: lista nera e regole del gruppo subito, controllo del contenuto per i nomi da farmacia. */
-  async function decide(host, ip) {
+  async function decide(host) {
     host = String(host || '').toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
     const { allow, block } = lists();
     if (!host || PRIVATE.test(host) || matches(host, allow)) return { block: false };
@@ -71,6 +73,11 @@ export function startProxy({ port, F, REPORT, EDU, lists, deviceByIp, onBlock, l
     const c = await inspect(host);
     return c.level === 'danger' ? { block: true, host, reasons: c.reasons, product: c.product, education: c.education } : { block: false };
   }
+  return { decide, cache };
+}
+
+export function startProxy({ port, F, REPORT, EDU, lists, deviceByIp, onBlock, log = () => {} }) {
+  const { decide, cache } = createSiteChecker({ F, REPORT, lists });
 
   function report(d, ip) {
     const dev = deviceByIp(ip);

@@ -14,7 +14,10 @@ const set = obj => chrome.storage.local.set(obj);
 
 /* --------------------------------------------------------- blocco di rete */
 async function syncBlockRules() {
-  const { learned = [], agentList = [] } = await get(['learned', 'agentList']);
+  let { learned = [], agentList = [] } = await get(['learned', 'agentList']);
+  // Pulizia: motori di ricerca, social e grandi piattaforme non devono mai restare in lista nera
+  const bad = [...learned, ...agentList].filter(h => !F.learnable(h));
+  if (bad.length) { learned = learned.filter(F.learnable); agentList = agentList.filter(F.learnable); F.removeFromBlocklist(bad); await set({ learned, agentList }); }
   const { allowed = [] } = await chrome.storage.session.get('allowed');
   F.addToBlocklist([...learned, ...agentList]);
   const groupAllow = policy.allow || [];
@@ -87,7 +90,7 @@ async function record(results, page) {
   // Inoltro al servizio di sistema (che informa il centro di controllo di famiglia/organizzazione)
   for (const r of results.filter(x => x.pharma && (x.level !== 'safe' || (x.product && !x.product.consistent)))) {
     fetch(AGENT + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: r.title, text: r.text, url: r.key === 'page' ? page.url : r.url || page.url, channel: r.channel, kind: r.kind, source: page.host, notified: true }) }).catch(() => {});
+      body: JSON.stringify({ title: r.title, text: r.text, url: r.key === 'page' ? page.url : r.url || page.url, channel: r.channel, kind: r.kind, source: page.host, notified: true, page: r.key === 'page' }) }).catch(() => {});
   }
 }
 
@@ -107,6 +110,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const r = REPORT.build({ key: it.key, text: it.text, title: it.title, url, channel: it.channel || msg.page.channel, kind: it.kind, commerce: it.commerce, html: msg.page.links }, policy);
         const groupOk = (policy.allow || []).some(a => host === a || host.endsWith('.' + a));
         if ((allowed.includes(host) || groupOk) && it.key === 'page') { r.level = 'safe'; r.allowed = true; }
+        // Pagine di motori di ricerca, social e marketplace: nessun esito sulla pagina intera (si valutano i singoli contenuti)
+        if (it.key === 'page' && F.isPlatform(host) && F.hostOf(url) === host) { r.level = 'safe'; r.action = 'allow'; r.pharma = false; }
         return { ...r, text: it.text.slice(0, 2000), url, channel: it.channel || msg.page.channel };
       });
       await record(results, { host, url: msg.page.url });

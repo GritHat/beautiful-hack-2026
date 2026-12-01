@@ -41,7 +41,7 @@
   <script src="game.js"></script>
   <script src="app.js"></script>
   <script>
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.FSAndroid) navigator.serviceWorker.register('sw.js');
   </script>
 </body>
 </html>
